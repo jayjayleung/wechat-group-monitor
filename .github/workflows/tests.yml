@@ -32,10 +32,16 @@ jobs:
         run: python -m pytest tests -q
 
       - name: Smoke test imports
+        # 只验证「包能导入」，行为断言交给 pytest ——
+        # 在 YAML 里内联多行 Python 字符串极易被转义搞坏
+        # （'\n' 会变成真换行，导致 SyntaxError）。
         run: |
           python -c "import wxmon; print('wxmon', wxmon.__version__)"
-          python -c "from wxmon.parser import parse_system_message"
-          python -c "from wxmon.msgdesc import describe_msg_content as d; assert d(3, 'x:\n<img md5=\"a\"/>') == '[图片]'; assert d(34, 'x:\n<voicemsg voicelength=\"3940\"/>') == '[语音] 3.9\u2033'"
+          python -c "from wxmon.parser import parse_system_message, expand_sysmsgtemplate"
+          python -c "from wxmon.msgdesc import describe_msg_content"
+          python -c "from wxmon.config import load_config"
+          python -c "from wxmon.storage import Store"
+          python -c "from wxmon.monitor import Monitor"
 
       - name: Offline parser self-check
         run: python -m wxmon simulate
