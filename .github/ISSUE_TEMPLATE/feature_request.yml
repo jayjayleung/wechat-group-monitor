@@ -1,0 +1,41 @@
+name: "✨ 功能建议"
+description: "希望增加的能力、UI 想法、新的告警通道……"
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说清楚你要解决的问题，而不是直接说方案，方便讨论取舍。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      placeholder: |
+        例如：
+        - 群太多（200+），进群通知刷屏，希望能按群静音
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的行为
+      placeholder: |
+        例如：
+        - 右键菜单里加「静音此群」：静音后仍记录事件，但不推送、不计角标
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已考虑过的替代方案
+      description: 没有就留空。
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明
+      description: 截图示意、相关讨论链接（请打码真实数据）。

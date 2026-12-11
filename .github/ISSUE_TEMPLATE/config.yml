@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 先看文档（README）"
+    url: https://github.com/jayjayleung/wechat-group-monitor#readme
+    about: "安装、配置、已知限制（尤其撤回消息的媒体为何取不到）都写在这里"
+  - name: "💬 使用问题 / 讨论"
+    url: https://github.com/jayjayleung/wechat-group-monitor/discussions
+    about: "配置怎么写、能不能支持某个场景之类的问题，放讨论区更合适"

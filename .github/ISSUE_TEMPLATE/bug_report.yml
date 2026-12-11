@@ -1,0 +1,77 @@
+name: "🐛 Bug 报告"
+description: "运行出错、事件漏报/误报、界面异常……"
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。必填项请尽量写全，尤其是**微信版本**和**运行方式**，
+        这两项决定了走哪条代码路径。
+
+  - type: dropdown
+    id: wxver
+    attributes:
+      label: 微信版本
+      description: 在微信左下角菜单 → 关于微信 查看
+      options:
+        - 4.x（推荐，本地库路径）
+        - 3.9.x（wcferry Hook）
+        - 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: runmode
+    attributes:
+      label: 运行方式
+      options:
+        - Release 免安装包（wxmon-qt）
+        - 桌面端（python -m wxmon app）
+        - Web 控制台（python -m wxmon ui）
+        - 命令行模式（python -m wxmon run）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: wxmon 版本
+      placeholder: '如 1.0.0（定义在 pyproject.toml 里）'
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 预期行为 vs 实际行为。
+      placeholder: |
+        例如：
+        - 预期：群里有人退群时收到「退群」事件并弹出气泡
+        - 实际：没有任何事件，成员数也不变
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. …
+        2. …
+        3. …
+
+  - type: textarea
+    id: env
+    attributes:
+      label: 相关配置与日志
+      description: >
+        请贴出 config/config.yaml 中 monitor 与 notify 两段（**删掉 webhook/token 等密钥**），
+        以及日志里对应的几行。日志在 config/logs/ 下；
+        桌面端也可先关闭再看同级 logs/</br>desktop.log。
+      render: yaml
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明
+      description: 截图/其它上下文（请打码真实群名、昵称、wxid）。

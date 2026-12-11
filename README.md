@@ -439,9 +439,10 @@ wechat-group-monitor/
 │   ├── compare_logo.py / make_logo_sheet.py
 │   ├── logo_variants*.py         # 图标方案对比（设计过程留档）
 │   ├── run.bat                   # Windows 启动脚本
+│   ├── make_social_preview.py    # 生成仓库分享图（1280x640）
 │   ├── wechaty-monitor.mjs       # 替代方案参考（Node）
 │   └── xposed_GroupMonitor.java  # 替代方案参考（Android）
-├── tests/                     # pytest 单元测试（50 个用例）
+├── tests/                     # pytest 单元测试（70 个用例）
 ├── docs/design/
 │   ├── grouptrace-spec.md        # 设计规范
 │   ├── implementation-status.md  # 实现现状与验收记录
