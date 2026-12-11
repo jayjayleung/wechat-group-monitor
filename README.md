@@ -25,6 +25,11 @@
                   SQLite 落库 + 多通道推送
 ```
 
+> **下载**：[最新 Release（Windows 免安装包）](https://github.com/jayjayleung/wechat-group-monitor/releases/latest)
+> —— 下载 `.7z` 解压后双击 `wxmon-qt.exe` 即用；首次运行会自动生成 `config/config.yaml`。
+>
+> 源码运行见下方「3. 快速开始」。
+
 ## 0. 版本支持矩阵
 
 | 微信版本 | 实现 | 实时性 | 需要 wcferry | 需要额外运行时 |
