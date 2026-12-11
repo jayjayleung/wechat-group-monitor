@@ -281,6 +281,17 @@ def main(argv: list[str] | None = None) -> int:
         if sys.stderr is None:
             sys.stderr = io.StringIO()  # type: ignore[assignment]
 
+    # 中文输出在非 UTF-8 控制台会崩：Windows 默认 cp936/cp1252，
+    # 重定向到文件时同样如此（报 charmap codec can't encode）。
+    # 统一在入口修正编码，errors='replace' 保证极端情况也不会中断。
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if _reconf is not None:
+            try:
+                _reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     # 双击 exe（无任何参数）时默认启动桌面端，而不是 argparse 报错退出
     if argv is None:
         argv = sys.argv[1:]
