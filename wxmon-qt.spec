@@ -129,4 +129,6 @@ if _tr.is_dir():
             _f.unlink()
 
 _total = sum(f.stat().st_size for f in _dist.rglob('*') if f.is_file()) / 1024 / 1024
-print(f"[spec] 裁剪释放 {_freed:.1f} MB，最终 {_total:.1f} MB")
+# 只用 ASCII：CI 的 stdout 是 cp1252，print 中文会抛 UnicodeEncodeError
+# 直接把打包流程干掉（踩过一次）。
+print(f"[spec] trimmed {_freed:.1f} MB -> bundle {_total:.1f} MB")

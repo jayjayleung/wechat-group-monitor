@@ -19,6 +19,11 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      # Windows runner 的 Python stdout 默认是 cp1252，任何中文 print 都会
+      # 抛 UnicodeEncodeError 并中断构建（spec 里踩过一次）。
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
 
     steps:
       - uses: actions/checkout@v5
