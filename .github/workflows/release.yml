@@ -1,0 +1,127 @@
+name: release
+
+# 打 tag（v1.0.0 / v1.2.3）自动出包；也可以在 Actions 页面手动触发。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（留空则用 pyproject 里的 version）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write          # 创建 Release 需要
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install pyinstaller
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ github.event.inputs.version }}"
+          if (-not $v) {
+            if ("${{ github.ref }}" -like "refs/tags/v*") {
+              $v = "${{ github.ref_name }}".TrimStart("v")
+            }
+          }
+          if (-not $v) {
+            $v = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"' `
+                  | Select-Object -First 1).Matches.Groups[1].Value
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "版本: $v"
+
+      - name: Build (PyInstaller)
+        run: python -m PyInstaller wxmon-qt.spec --noconfirm --clean
+
+      - name: Strip runtime state from bundle
+        # 打包目录里不能带本地配置/数据库/日志，否则会被一起分发出去
+        shell: pwsh
+        run: |
+          $dist = "dist\wxmon-qt"
+          foreach ($p in @("config\config.yaml", "config\state.db",
+                           "config\state.db-wal", "config\state.db-shm",
+                           "config\pins.json", "config\logs")) {
+            $full = Join-Path $dist $p
+            if (Test-Path $full) {
+              Remove-Item $full -Recurse -Force
+              Write-Host "  removed $p"
+            }
+          }
+
+      - name: Report bundle size
+        shell: pwsh
+        run: |
+          $d = "dist\wxmon-qt"
+          $files = Get-ChildItem $d -Recurse -File
+          $mb = ($files | Measure-Object Length -Sum).Sum / 1MB
+          Write-Host ("bundle: {0:N0} files, {1:N1} MB" -f $files.Count, $mb)
+          # 完整性初检：关键文件必须存在
+          foreach ($f in @("wxmon-qt.exe",
+                           "_internal\PySide6\Qt6WebEngineCore.dll",
+                           "_internal\PySide6\Qt6Quick.dll",
+                           "_internal\web_static\index.html",
+                           "_internal\web_static\app.js")) {
+            if (-not (Test-Path (Join-Path $d $f))) {
+              throw "缺少关键文件: $f"
+            }
+          }
+          Write-Host "关键文件齐全"
+
+      - name: Package (7z)
+        shell: pwsh
+        run: |
+          $name = "wxmon-qt-${{ steps.ver.outputs.version }}-win64"
+          # -mx=9 最高压缩；qt 的 dll 压缩率一般，约 468MB → 180MB
+          7z a -t7z -mx=9 -mmt=on "$name.7z" ".\dist\wxmon-qt\*" | Out-Null
+          $mb = (Get-Item "$name.7z").Length / 1MB
+          Write-Host ("archive: {0}  {1:N1} MB" -f "$name.7z", $mb)
+          "archive=$name.7z" >> $env:GITHUB_OUTPUT
+        id: pack
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wxmon-qt-win64
+          path: ${{ steps.pack.outputs.archive }}
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 群聊守护 v${{ steps.ver.outputs.version }}
+          files: ${{ steps.pack.outputs.archive }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          body: |
+            ## 群聊守护 v${{ steps.ver.outputs.version }}
+
+            Windows 10/11 x64 免安装版：下载 7z，解压到任意目录，双击 `wxmon-qt.exe`。
+
+            首次启动会在同级 `config/` 下生成 `config.yaml`，按需修改监控群与推送通道。
+            详细说明见 [README](https://github.com/${{ github.repository }}#readme)。
+
+            > 体积说明：PySide6 的 Chromium 内核占大头（468 MB / 解压后）。
+            > 已去掉 DevTools 资源、软件 OpenGL 回退和多语言包，保留功能完整。

@@ -2,9 +2,10 @@
 # wxmon-qt：PySide6 + QWebEngine 桌面端打包（onedir）。
 #
 # 关键：
-#   1. QWebEngine：用 PySide6_add_qt5_dlls / 完整 hooks（PyInstaller 6+ 已内置）
+#   1. QWebEngine：PyInstaller 6+ 内置 hooks 会带齐 Qt 依赖
 #   2. 自定义 wxmon:// scheme 需要 FetchApiAllowed 标志（Qt 6.12）
 #   3. web/static 打进 _MEIPASS/web_static
+#   4. 末尾按白名单裁掉用不到的 Qt 资源（实测可省 ~130 MB）
 
 import os
 import sys
@@ -29,19 +30,17 @@ a = Analysis(
         # 包内模块（PyInstaller 静态分析可能漏相对导入）
         'wxmon.desktop_qt',
         'wxmon.webbridge',
-        'wxmon.notify',
         'wxmon.notifier',
         'wxmon.monitor',
         'wxmon.storage',
         'wxmon.parser',
+        'wxmon.msgdesc',
         'wxmon.models',
         'wxmon.config',
         'wxmon.wxclient',
         'wxmon.wxclient_v4',
         'wxmon.wxclient_factory',
         'wxmon.demo',
-        'wxmon.desktop',
-        'wxmon.notifier',
         # Qt / QtWebEngine
         'PySide6.QtSvg',
         'PySide6.QtWebEngineCore',
@@ -88,3 +87,46 @@ coll = COLLECT(
     upx=False,
     name='wxmon-qt',
 )
+
+# ─────────────────────────── 体积裁剪 ───────────────────────────
+# 逐项实测过（删掉 → 启动 → 观察进程存活）：
+#   可删：DevTools 资源(83MB)、软件 OpenGL 回退(19.7MB)、QML 模块目录(18.6MB)
+#   必需：Qt6Quick / Qt6Qml / Qt6QmlModels —— QtWebEngine 的 JS 引擎依赖它们，
+#         删了应用直接起不来（试过）
+# 翻译文件只留中英，其余 200 多个语言包没有意义。
+import shutil
+from pathlib import Path
+
+_dist = Path(DISTPATH) / 'wxmon-qt'
+_internal = _dist / '_internal'
+
+_DROP_FILES = [
+    '_internal/PySide6/resources/qtwebengine_devtools_resources.debug.pak',
+    '_internal/PySide6/resources/qtwebengine_devtools_resources.pak',
+    '_internal/PySide6/opengl32sw.dll',
+]
+_DROP_DIRS = [
+    '_internal/PySide6/qml',
+]
+
+_freed = 0.0
+for _rel in _DROP_FILES:
+    _p = _dist / _rel
+    if _p.is_file():
+        _freed += _p.stat().st_size / 1024 / 1024
+        _p.unlink()
+for _rel in _DROP_DIRS:
+    _p = _dist / _rel
+    if _p.is_dir():
+        _freed += sum(f.stat().st_size for f in _p.rglob('*') if f.is_file()) / 1024 / 1024
+        shutil.rmtree(_p)
+
+_tr = _internal / 'PySide6' / 'translations'
+if _tr.is_dir():
+    for _f in list(_tr.glob('*.qm')):
+        if not any(k in _f.name for k in ('zh_CN', 'zh_TW', 'en')):
+            _freed += _f.stat().st_size / 1024 / 1024
+            _f.unlink()
+
+_total = sum(f.stat().st_size for f in _dist.rglob('*') if f.is_file()) / 1024 / 1024
+print(f"[spec] 裁剪释放 {_freed:.1f} MB，最终 {_total:.1f} MB")
