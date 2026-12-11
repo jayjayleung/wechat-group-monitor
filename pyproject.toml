@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wxmon"
+version = "1.0.0"
+description = "微信群成员变动监控：退群 / 被踢实时告警"
+requires-python = ">=3.10"
+dependencies = [
+    # 核心：监控逻辑
+    "wcferry>=39.3.3",
+    "PyYAML>=6.0",
+    "requests>=2.31",
+    "sqlcipher3-wheels>=0.5",
+    "zstandard>=0.22",
+    # Web 控制台
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    # 桌面端（PySide6）
+    "PySide6>=6.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "pillow>=10.0"]
+
+[project.scripts]
+wxmon = "wxmon.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

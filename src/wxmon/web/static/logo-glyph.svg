@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <defs>
+    <linearGradient id="gbg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#3BE89C"/>
+      <stop offset="0.45" stop-color="#14B971"/>
+      <stop offset="1" stop-color="#06452B"/>
+    </linearGradient>
+    <linearGradient id="gperson" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1ED586"/>
+      <stop offset="1" stop-color="#0A9557"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="46" height="46" rx="12" fill="url(#gbg)"/>
+  <circle cx="33" cy="15" r="3" fill="#FFFFFF" opacity="0.95"/>
+  <path d="M 33 15 L 40 9" stroke="#B9FFDF" stroke-opacity="0.7" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- 气泡 -->
+  <rect x="8" y="12" width="28" height="19" rx="9.5" fill="#FFFFFF"/>
+  <path d="M 15 30 L 11.5 37 L 21 30.6 Z" fill="#FFFFFF"/>
+
+  <!-- 三人 -->
+  <g fill="url(#gperson)">
+    <circle cx="22" cy="19.5" r="3.1"/>
+    <path d="M 16.6 28.6 a 5.4 4.8 0 0 1 10.8 0 z"/>
+    <circle cx="15.3" cy="21.6" r="2.2"/>
+    <path d="M 11.6 27.8 a 3.8 3.2 0 0 1 7.6 0 z"/>
+    <circle cx="28.7" cy="21.6" r="2.2"/>
+    <path d="M 25 27.8 a 3.8 3.2 0 0 1 7.6 0 z"/>
+  </g>
+</svg>

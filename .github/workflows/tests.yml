@@ -1,0 +1,56 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests
+        run: python -m pytest tests -q
+
+      - name: Smoke test imports
+        run: |
+          python -c "import wxmon; print('wxmon', wxmon.__version__)"
+          python -c "from wxmon.parser import parse_system_message"
+          python -c "from wxmon.msgdesc import describe_msg_content as d; assert d(3, 'x:\n<img md5=\"a\"/>') == '[图片]'; assert d(34, 'x:\n<voicemsg voicelength=\"3940\"/>') == '[语音] 3.9\u2033'"
+
+      - name: Offline parser self-check
+        run: python -m wxmon simulate
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pyflakes
+        run: pip install pyflakes
+
+      - name: Lint (unused imports, undefined names)
+        run: python -m pyflakes src/wxmon

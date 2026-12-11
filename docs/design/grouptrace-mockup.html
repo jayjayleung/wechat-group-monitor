@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GroupTrace（群迹）· 高保真设计稿</title>
+<style>
+/* ═══════════════ 设计令牌 ═══════════════ */
+:root {
+  --green: #10B981;
+  --green-deep: #102820;
+  --green-accent: #34D399;
+  --bg: #090D12;
+  --side: #0D131B;
+  --card: #111923;
+  --hover: #172331;
+  --text: #F1F5F9;
+  --text-2: #94A3B8;
+  --text-3: #5F7086;
+  --line: #202B38;
+  --leave: #F59E0B;
+  --kick: #EF4444;
+  --join: #10B981;
+  --recall: #A78BFA;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --r-card: 12px; --r-ctl: 8px; --r-tag: 6px;
+  --shadow: 0 12px 40px -12px rgba(0,0,0,.65);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #05070A; color: var(--text);
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; font-size: 14px; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tag-num { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+
+/* ═══════════════ 画布（设计稿外框） ═══════════════ */
+.canvas { max-width: 1480px; margin: 0 auto; padding: 40px 32px 120px; }
+.canvas-head { margin-bottom: 28px; }
+.canvas-head h1 { font-size: 22px; letter-spacing: .2px; }
+.canvas-head p { color: var(--text-2); font-size: 13px; margin-top: 6px; }
+.shot { margin-bottom: 64px; }
+.shot-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.shot-title b { font-size: 15px; }
+.shot-title span { color: var(--text-3); font-size: 12px; }
+
+/* ═══════════════ 窗口框 ═══════════════ */
+.win { background: var(--bg); border: 1px solid var(--line); border-radius: 14px;
+  overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.win-main { display: flex; flex: 1; min-height: 0; }
+.win.tall { height: 860px; }
+.win.mid { height: 620px; }
+
+/* ── 标题栏 ── */
+.tbar { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 8px 0 16px;
+  background: var(--side); border-bottom: 1px solid var(--line); flex: none; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand img { width: 28px; height: 28px; border-radius: 8px; display: block; }
+.brand .bt { line-height: 1.15; }
+.brand .bt b { font-size: 13.5px; letter-spacing: .2px; display: block; }
+.brand .bt i { font-style: normal; font-size: 10px; color: var(--text-3); letter-spacing: 1.5px; }
+.wx-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px;
+  border-radius: var(--r-ctl); background: rgba(16,185,129,.08); border: 1px solid rgba(16,185,129,.22); font-size: 12px; }
+.wx-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--join); box-shadow: 0 0 0 3px rgba(16,185,129,.15); }
+.wx-chip .dot.err { background: var(--kick); box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
+.wx-chip b { font-weight: 600; }
+.wx-chip code { font-family: var(--mono); font-size: 10.5px; color: var(--text-2); }
+.wx-chip .ver { color: var(--join); font-weight: 600; font-size: 11px; }
+.svc { display: inline-flex; align-items: center; gap: 7px; margin-left: 6px; font-size: 11.5px; color: var(--text-2);
+  padding: 4px 10px; border-radius: var(--r-ctl); background: var(--card); border: 1px solid var(--line); }
+.svc .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--join); animation: pulse 2.4s infinite; }
+.svc.err .dot { background: var(--kick); animation: none; }
+.svc.stop .dot { background: var(--text-3); animation: none; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+.tb-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.tbtn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-ctl); color: var(--text-2); position: relative; }
+.tbtn:hover { background: var(--hover); color: var(--text); }
+.tbtn.on::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.tbtn.off { color: var(--text-3); }
+.tsep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+/* Windows 窗口控制 */
+.wc { display: flex; margin-left: 8px; }
+.wc button { width: 44px; height: 52px; display: grid; place-items: center; color: var(--text-2); }
+.wc button:hover { background: var(--hover); color: var(--text); }
+.wc .close:hover { background: #E81123; color: #fff; }
+.wc svg { width: 12px; height: 12px; }
+
+/* ── 侧边栏 ── */
+.side { width: 248px; flex: none; background: var(--side); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; min-height: 0; }
+.side-sec { padding: 12px 12px 4px; }
+.nav-row { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: var(--r-ctl);
+  color: var(--text-2); font-size: 12.5px; cursor: pointer; position: relative; }
+.nav-row:hover { background: var(--hover); color: var(--text); }
+.nav-row.active { background: rgba(16,185,129,.10); color: var(--text); }
+.nav-row.active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 2px; background: var(--green); border-radius: 2px; }
+.nav-row svg { width: 15px; height: 15px; }
+.nav-row .cnt { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.nav-row .cnt.badge { color: var(--kick); background: rgba(239,68,68,.14); padding: 1px 7px; border-radius: 10px; font-size: 10px; }
+.ssearch { margin: 4px 12px 10px; display: flex; align-items: center; gap: 7px; padding: 6px 10px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-3); }
+.ssearch input { flex: 1; border: none; background: none; outline: none; color: var(--text); font-size: 12px; }
+.ssearch kbd { font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.side-label { padding: 8px 18px 4px; font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: var(--text-3); }
+.rooms { flex: 1; overflow-y: auto; padding: 0 8px 8px; min-height: 0; }
+.room { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--r-ctl); cursor: pointer; position: relative; }
+.room:hover { background: var(--hover); }
+.room.active { background: var(--hover); }
+.room.active::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; background: var(--green); border-radius: 2px; }
+.ava { width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  font-size: 12px; font-weight: 650; color: #EAF9F2; }
+.ava.g1 { background: linear-gradient(135deg,#0E7C5B,#0A3D2E); }
+.ava.g2 { background: linear-gradient(135deg,#1D8F6C,#0F4C38); }
+.ava.g3 { background: linear-gradient(135deg,#0C6B4F,#07301F); }
+.ava.al { background: linear-gradient(135deg,#8A5A12,#4A2E07); }
+.rmeta { flex: 1; min-width: 0; }
+.rname { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rsub { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rexit { flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--kick); background: rgba(239,68,68,.13);
+  padding: 1px 6px; border-radius: 10px; }
+.rexit.zero { visibility: hidden; }
+.pin { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); opacity: 0; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 5px; color: var(--text-3); background: var(--card); }
+.room:hover .pin { opacity: 1; }
+.pin.on { opacity: 1; color: var(--leave); background: rgba(245,158,11,.12); }
+.pin svg { width: 11px; height: 11px; }
+.room .rtime { flex: none; font-size: 10px; color: var(--text-3); font-family: var(--mono); }
+.side-foot { flex: none; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+.spark-lb { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-3); margin-bottom: 6px; }
+.spark { display: flex; align-items: flex-end; gap: 2px; height: 26px; }
+.spark i { flex: 1; border-radius: 1px; background: var(--kick); }
+
+/* ── 主内容 ── */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stat-row { display: flex; gap: 10px; padding: 18px 20px 6px; }
+.stat { flex: 1; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); }
+.stat .v { font-size: 24px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat .v.leave-c { color: var(--leave); }
+.stat .l { font-size: 11px; color: var(--text-3); margin-top: 3px; display: flex; align-items: center; gap: 5px; }
+.stat .trend { font-size: 10px; margin-left: auto; font-family: var(--mono); }
+.stat .trend.up { color: var(--kick); }
+.stat .trend.dn { color: var(--join); }
+
+.fbar { display: flex; align-items: center; gap: 10px; padding: 12px 20px; }
+.tabs { display: flex; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 3px; }
+.tab { padding: 5px 12px; border-radius: 7px; font-size: 12px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.tab .tdot { width: 6px; height: 6px; border-radius: 50%; }
+.tab:hover { color: var(--text); }
+.tab.active { background: rgba(16,185,129,.16); color: var(--green-accent); }
+.fsearch { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 6px 10px; width: 220px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-3); }
+.fsearch input { flex: 1; border: none; background: none; outline: none; color: var(--text); font-size: 12.5px; }
+.fsearch kbd { font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.fsel { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: var(--text-2);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.fsel svg { width: 13px; height: 13px; }
+
+.evhint { margin: 0 20px 4px; padding: 7px 12px; font-size: 12px; color: var(--green-accent);
+  background: rgba(16,185,129,.07); border: 1px solid rgba(16,185,129,.18); border-radius: var(--r-ctl);
+  display: flex; align-items: center; gap: 8px; width: fit-content; }
+.evhint button { color: var(--text-3); }
+.evhint button:hover { color: var(--text); }
+
+.stream { flex: 1; overflow-y: auto; padding: 4px 12px 16px; min-height: 0; }
+.evt { display: flex; align-items: flex-start; gap: 12px; padding: 11px 10px; border-radius: 10px;
+  border-bottom: 1px solid rgba(32,43,56,.55); cursor: pointer; position: relative; }
+.evt:hover { background: var(--hover); }
+.evt.sel { background: var(--hover); }
+.evt.sel::before, .evt.fresh::before { content: ""; position: absolute; left: -12px; top: 10px; bottom: 10px; width: 2px; background: var(--green); border-radius: 2px; }
+.evt.fresh { background: rgba(16,185,129,.05); }
+.eico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; font-size: 15px; }
+.eico.leave { background: rgba(245,158,11,.13); }
+.eico.kick { background: rgba(239,68,68,.13); }
+.eico.join { background: rgba(16,185,129,.13); }
+.eico.recall { background: rgba(167,139,250,.13); }
+.emain { flex: 1; min-width: 0; }
+.el1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.who { font-weight: 600; font-size: 13px; }
+.tag { font-size: 10px; font-weight: 650; letter-spacing: .4px; padding: 2px 7px; border-radius: var(--r-tag); }
+.tag.leave { color: var(--leave); background: rgba(245,158,11,.13); }
+.tag.kick { color: var(--kick); background: rgba(239,68,68,.13); }
+.tag.join { color: var(--join); background: rgba(16,185,129,.13); }
+.tag.recall { color: var(--recall); background: rgba(167,139,250,.13); }
+.el2 { margin-top: 3px; font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.el2 .rm { color: var(--text-2); }
+.wxid { font-family: var(--mono); font-size: 10.5px; }
+.wxid.miss { color: var(--text-3); opacity: .6; font-style: italic; font-family: inherit; }
+.src { font-size: 10px; background: var(--card); border: 1px solid var(--line); padding: 0 5px; border-radius: 4px; color: var(--text-3); }
+.recall-orig { margin-top: 6px; padding: 5px 9px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
+  color: var(--text-2); background: rgba(167,139,250,.06); border-left: 2px solid rgba(167,139,250,.4);
+  border-radius: 0 7px 7px 0; max-height: 90px; overflow: hidden; }
+.recall-orig::before { content: "原文 "; color: var(--text-3); }
+.etime { flex: none; text-align: right; font-family: var(--mono); }
+.etime .t { font-size: 12px; color: var(--text-2); }
+.etime .d { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+.day-sep { padding: 12px 12px 6px; font-size: 10.5px; color: var(--text-3); font-family: var(--mono); display: flex; align-items: center; gap: 10px; }
+.day-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.loadmore { display: flex; justify-content: center; padding: 10px 0 4px; }
+.btn-ghost { padding: 6px 16px; font-size: 12px; color: var(--text-2); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--card); }
+.btn-ghost:hover { color: var(--text); border-color: var(--text-3); }
+
+/* ── 详情面板 ── */
+.detail { width: 320px; flex: none; border-left: 1px solid var(--line); background: var(--side);
+  display: flex; flex-direction: column; min-height: 0; }
+.dt-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.dt-head h3 { font-size: 13.5px; }
+.dt-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+.dt-id { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.dt-ava { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 17px; font-weight: 650; color: #EAF9F2; }
+.dt-id b { display: block; font-size: 14.5px; }
+.dt-id code { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+.kv { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; font-size: 12.5px; }
+.kv .k { color: var(--text-3); flex: none; }
+.kv .v { text-align: right; }
+.kv .v code { font-family: var(--mono); font-size: 11.5px; }
+.dt-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dt-sec h4 { font-size: 11px; color: var(--text-3); letter-spacing: 1px; margin-bottom: 8px; }
+.hist { display: flex; flex-direction: column; gap: 6px; }
+.hrow { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); padding: 5px 8px; background: var(--card); border-radius: 7px; }
+.hrow .hd { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.hrow .ht { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+.dt-actions { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.btn-sm { flex: 1; padding: 7px 0; text-align: center; font-size: 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); color: var(--text-2); background: var(--card); }
+.btn-sm:hover { color: var(--text); border-color: var(--text-3); }
+.btn-sm.grn { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.3); color: var(--green-accent); }
+
+/* ── banner ── */
+.banner { margin: 12px 20px 0; padding: 10px 14px; border-radius: var(--r-ctl); font-size: 12.5px;
+  display: flex; align-items: center; gap: 10px; }
+.banner.err { color: #FCA5A5; background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.25); }
+.banner.warn { color: #FCD34D; background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.25); }
+.banner .btn-sm { flex: none; width: auto; padding: 5px 14px; }
+
+/* ── 空态 ── */
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-3); padding: 40px; }
+.empty .eico-lg { width: 72px; height: 72px; border-radius: 20px; background: var(--card); border: 1px solid var(--line);
+  display: grid; place-items: center; margin-bottom: 8px; }
+.empty .eico-lg svg { width: 30px; height: 30px; color: var(--green); opacity: .8; }
+.empty p { color: var(--text-2); font-size: 13.5px; }
+.empty span { font-size: 12px; }
+.empty .btn-ghost { margin-top: 8px; }
+
+/* ── Skeleton ── */
+.sk { display: flex; gap: 12px; padding: 12px 10px; border-bottom: 1px solid rgba(32,43,56,.55); }
+.sk .b { border-radius: 8px; background: linear-gradient(90deg, var(--card) 25%, var(--hover) 45%, var(--card) 65%);
+  background-size: 300% 100%; animation: shimmer 1.4s infinite; }
+@keyframes shimmer { from{background-position:150% 0} to{background-position:-150% 0} }
+
+/* ── Modal（群管理/设置） ── */
+.win-wrap { position: relative; }
+.modal-mask { position: absolute; inset: 0; background: rgba(3,6,10,.6); backdrop-filter: blur(2px);
+  display: grid; place-items: center; z-index: 5; }
+.modal { width: min(600px, 92%); max-height: 84%; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.m-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 10px; }
+.m-head h3 { font-size: 14.5px; }
+.m-sub { padding: 0 18px 10px; font-size: 11.5px; color: var(--text-3); line-height: 1.6; }
+.m-sub code { font-family: var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.m-search { margin: 0 18px 10px; display: flex; align-items: center; gap: 8px; padding: 7px 11px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-3); }
+.m-search input { flex: 1; border: none; background: none; outline: none; color: var(--text); font-size: 12.5px; }
+.m-tools { display: flex; align-items: center; gap: 6px; margin: 0 18px 8px; }
+.m-tools .btn-ghost { padding: 4px 11px; font-size: 11.5px; }
+.m-sel { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+.m-body { flex: 1; overflow-y: auto; padding: 2px 12px 10px; min-height: 0; }
+.pick { display: flex; align-items: center; gap: 11px; padding: 8px 9px; border-radius: 9px; cursor: pointer; }
+.pick:hover { background: var(--hover); }
+.ck { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--line); flex: none; display: grid; place-items: center; }
+.pick.on .ck { background: var(--green); border-color: var(--green); }
+.pick.on .ck::after { content: "✓"; font-size: 11px; color: #06281C; font-weight: 700; }
+.pick.on { background: rgba(16,185,129,.07); }
+.m-foot { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-top: 1px solid var(--line); }
+.m-foot .st { font-size: 11.5px; color: var(--text-3); }
+.m-foot .btns { display: flex; gap: 8px; }
+.btn { padding: 7px 16px; border-radius: var(--r-ctl); font-size: 12.5px; border: 1px solid var(--line); background: var(--bg); color: var(--text-2); }
+.btn:hover { color: var(--text); border-color: var(--text-3); }
+.btn.pri { background: var(--green); border-color: var(--green); color: #06281C; font-weight: 650; }
+.btn.pri:hover { background: var(--green-accent); border-color: var(--green-accent); color: #06281C; }
+.btn.dng { border-color: rgba(239,68,68,.4); color: var(--kick); }
+.btn.dng:hover { background: rgba(239,68,68,.1); }
+.unnamed { font-size: 9.5px; padding: 1px 5px; border-radius: 4px; color: var(--leave); background: rgba(245,158,11,.12); vertical-align: 1px; }
+
+/* ── 设置 ── */
+.set-body { flex: 1; overflow-y: auto; padding: 6px 18px 16px; }
+.set-sec { margin-bottom: 14px; }
+.set-sec h4 { font-size: 11px; color: var(--text-3); letter-spacing: 1px; margin: 10px 0 6px; }
+.set-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 12px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; }
+.set-row .t { font-size: 12.5px; }
+.set-row .d { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.sw { width: 36px; height: 20px; border-radius: 20px; background: var(--hover); border: 1px solid var(--line); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-3); }
+.sw.on { background: rgba(16,185,129,.25); border-color: rgba(16,185,129,.5); }
+.sw.on::after { left: 18px; background: var(--green); }
+.seg { display: flex; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.seg button { padding: 4px 10px; border-radius: 6px; font-size: 11.5px; color: var(--text-2); }
+.seg button.on { background: var(--hover); color: var(--text); }
+
+/* ── 浅色主题 ── */
+.win.light { --bg: #F5F7FA; --side: #FFFFFF; --card: #FFFFFF; --hover: #EEF2F7;
+  --text: #0B1220; --text-2: #5B6B7F; --text-3: #8A99AB; --line: #E2E8F0;
+  --leave: #B45309; --kick: #DC2626; --join: #0E9F6E; --recall: #7C3AED; }
+.win.light { background: var(--bg); }
+.win.light .tab.active { background: rgba(16,185,129,.12); color: #0E9F6E; }
+.win.light .wx-chip { background: rgba(16,185,129,.07); border-color: rgba(14,159,110,.3); }
+.win.light .tag.leave { background: rgba(245,158,11,.13); }
+.win.light .tag.kick { background: rgba(220,38,38,.1); }
+.win.light .tag.join { background: rgba(14,159,110,.12); }
+.win.light .tag.recall { background: rgba(124,58,237,.1); }
+.win.light .tbtn.on::after { background: #0E9F6E; }
+.win.light .svc .dot { background: #0E9F6E; }
+.win.light .room.active::before, .win.light .nav-row.active::before { background: #0E9F6E; }
+.win.light .evt.fresh { background: rgba(14,159,110,.05); }
+.win.light .sw.on { background: rgba(14,159,110,.2); border-color: rgba(14,159,110,.4); }
+.win.light .sw.on::after { background: #0E9F6E; }
+.win.light .pick.on { background: rgba(14,159,110,.06); }
+.win.light .pick.on .ck { background: #0E9F6E; border-color: #0E9F6E; }
+.win.light .nav-row.active { background: rgba(14,159,110,.08); }
+.win.light .room.active { background: #EEF2F7; }
+.win.light .btn.pri { background: #0E9F6E; border-color: #0E9F6E; color: #fff; }
+.win.light .svc, .win.light .fsel, .win.light .fsearch, .win.light .ssearch, .win.light .stat, .win.light .tabs,
+.win.light .seg, .win.light .hrow, .win.light .eico-lg { background: #F5F7FA; }
+.win.light .fsearch input, .win.light .ssearch input, .win.light .m-search input { color: #0B1220; }
+.win.light .modal, .win.light .m-search, .win.light .set-row, .win.light .m-search { background: #FBFCFE; }
+.win.light .fsearch kbd, .win.light .ssearch kbd { border-color: #E2E8F0; color: #8A99AB; }
+.win.light .m-search { background: #F0F3F8; }
+
+/* toast */
+.toast { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  padding: 8px 16px; border-radius: 9px; font-size: 12px; background: var(--card);
+  border: 1px solid rgba(16,185,129,.4); color: var(--green-accent); box-shadow: var(--shadow); z-index: 6; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="canvas-head">
+    <h1>GroupTrace（群迹）· 桌面客户端 UI/UX Redesign</h1>
+    <p>v1.0 高保真设计稿 · 深色为主 · 12 屏（主界面 / 详情 / 群管理 / 设置 / 异常态 / 浅色）· 数据为演示样例</p>
+  </div>
+
+  <!-- ═══════════ 0. 品牌 / Logo ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⓪ 品牌与 Logo</b><span>翠绿玻璃主源（B 版）· 深/浅底 · 尺寸使用 · 色板</span></div>
+    <div class="win" style="height:auto;padding:28px 32px;background:var(--bg)">
+      <div style="display:flex;gap:48px;align-items:flex-start;flex-wrap:wrap">
+        <!-- 主图标 -->
+        <div style="flex:1;min-width:340px">
+          <div style="font-size:11px;color:var(--text-3);letter-spacing:1px;margin-bottom:10px">主图标 · 1024/512/256</div>
+          <div style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
+            <img src="../../assets/png/icon-256.png" width="256" height="256" style="border-radius:16px">
+            <img src="../../assets/png/icon-128.png" width="128" height="128" style="border-radius:10px">
+            <img src="../../assets/png/icon-48.png" width="48" height="48" style="border-radius:6px">
+            <img src="../../assets/png/icon-32.png" width="32" height="32" style="border-radius:5px">
+            <img src="../../assets/png/icon-16.png" width="16" height="16" style="border-radius:3px">
+          </div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:10px">
+            源文件 <span class="num">assets/icon-master-1254.png</span> · 圆角方块 + 白色气泡三人像 + 雷达弧光点 + 铃铛
+          </div>
+        </div>
+        <!-- 警示版（提示 logo） -->
+        <div style="flex:1;min-width:340px">
+          <div style="font-size:11px;color:var(--text-3);letter-spacing:1px;margin-bottom:10px">提示版 · 告警角标（托盘告警）</div>
+          <div style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
+            <img src="../../assets/png/alert-256.png" width="256" height="256" style="border-radius:16px">
+            <img src="../../assets/png/alert-128.png" width="128" height="128" style="border-radius:10px">
+            <img src="../../assets/png/alert-48.png" width="48" height="48" style="border-radius:6px">
+            <img src="../../assets/png/alert-32.png" width="32" height="32" style="border-radius:5px">
+            <img src="../../assets/png/alert-16.png" width="16" height="16" style="border-radius:3px">
+          </div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:10px">
+            源文件 <span class="num">assets/icon-alert-1254.png</span> · 同款 + 右上橙色感叹号角标
+          </div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:6px">
+            用途：托盘告警态 —— 新事件（退群/被踢）到达时托盘闪 4s 提示版，随后复原
+          </div>
+        </div>
+        <!-- 浅色底 -->
+        <div style="min-width:150px">
+          <div style="font-size:11px;color:var(--text-3);letter-spacing:1px;margin-bottom:10px">浅色背景</div>
+          <div style="width:150px;height:150px;border-radius:12px;background:#F5F7FA;border:1px solid #E2E8F0;display:grid;place-items:center">
+            <img src="../../assets/png/glyph-96.png" width="96" height="96" style="border-radius:12px">
+          </div>
+        </div>
+      </div>
+      <!-- 色板 -->
+      <div style="margin-top:28px;padding-top:20px;border-top:1px solid var(--line)">
+        <div style="font-size:11px;color:var(--text-3);letter-spacing:1px;margin-bottom:10px">品牌色板</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <div style="width:120px"><div style="height:44px;border-radius:8px;background:#10B981"></div><div class="num" style="font-size:10.5px;color:var(--text-2);margin-top:5px">Primary #10B981</div></div>
+          <div style="width:120px"><div style="height:44px;border-radius:8px;background:#102820;border:1px solid var(--line)"></div><div class="num" style="font-size:10.5px;color:var(--text-2);margin-top:5px">Deep #102820</div></div>
+          <div style="width:120px"><div style="height:44px;border-radius:8px;background:#34D399"></div><div class="num" style="font-size:10.5px;color:var(--text-2);margin-top:5px">Accent #34D399</div></div>
+          <div style="width:120px"><div style="height:44px;border-radius:8px;background:#090D12;border:1px solid var(--line)"></div><div class="num" style="font-size:10.5px;color:var(--text-2);margin-top:5px">BG #090D12</div></div>
+          <div style="width:120px"><div style="height:44px;border-radius:8px;background:#111923;border:1px solid var(--line)"></div><div class="num" style="font-size:10.5px;color:var(--text-2);margin-top:5px">Card #111923</div></div>
+        </div>
+      </div>
+      <!-- 使用规则 -->
+      <div style="margin-top:20px;display:flex;gap:32px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);line-height:1.8">
+        <div><b style="color:var(--text)">使用规则</b><br>· 顶栏 28px / 托盘 16~32px / favicon 32~512<br>· 距窗口边缘 ≥ 16px，不压文字<br>· 深色 UI 用主源原色；浅色 UI 同样原色（玻璃自带明度）</div>
+        <div><b style="color:var(--text)">文件</b><br>· 主源：assets/icon-master-1254.png / icon-alert-1254.png<br>· 产物：assets/png/*、icon.ico<br>· Web：web_static/logo.png、logo-glyph.png<br>· 脚本：scripts/render_icons_png.py<br>· 托盘提示：desktop_qt.py _on_event_push</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 1. 主界面（完整） ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>① 主界面 · 深色主题</b><span>标题栏 + 侧边导航 + 概览 + 筛选 + 事件流</span></div>
+    <div class="win tall">
+      <div class="tbar">
+        <div class="brand">
+          <img src="../../src/wxmon/web/static/logo.png" alt="GroupTrace">
+          <div class="bt"><b>GroupTrace</b><i>群 迹</i></div>
+        </div>
+        <div class="wx-chip">
+          <span class="dot"></span><b>DemoUser</b>
+          <code>wxid_demo0000000001</code>
+          <span class="ver">微信 4.2.0.53</span>
+        </div>
+        <div class="svc"><span class="dot"></span>监听运行中 · 220 群</div>
+        <div class="tb-actions">
+          <button class="tbtn" title="刷新"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></button>
+          <button class="tbtn on" title="告警：开"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>
+          <button class="tbtn on" title="撤回监控：开"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          <button class="tbtn" title="主题"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
+          <button class="tbtn" title="群管理"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <button class="tbtn" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+          <div class="tsep"></div>
+          <div class="wc">
+            <button><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+            <button><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+            <button class="close"><svg viewBox="0 0 12 12"><path d="m1 1 10 10M11 1 1 11"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="win-main">
+        <div class="side">
+          <div class="side-sec">
+            <div class="nav-row active"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>全部群聊<span class="cnt">220</span></div>
+            <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>最近活跃<span class="cnt">36</span></div>
+            <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/></svg>今日有事件<span class="cnt badge">7</span></div>
+            <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg>已置顶<span class="cnt">3</span></div>
+          </div>
+          <div class="ssearch">
+            <svg viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input placeholder="搜群名 / ID"><kbd>/</kbd>
+          </div>
+          <div class="side-label">群聊 · 置顶优先</div>
+          <div class="rooms">
+            <div class="room active">
+              <div class="ava g1">全</div>
+              <div class="rmeta"><div class="rname">全部群</div><div class="rsub">220 个群</div></div>
+            </div>
+            <div class="room">
+              <div class="ava al">技</div>
+              <div class="rmeta"><div class="rname">技术交流 · 一群</div><div class="rsub">486 人 · 5 分钟前</div></div>
+              <span class="rexit">3</span>
+              <button class="pin on"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+            <div class="room">
+              <div class="ava g2">亲</div>
+              <div class="rmeta"><div class="rname">家人群</div><div class="rsub">12 人 · 1 小时前</div></div>
+              <span class="rexit zero">0</span>
+              <button class="pin on"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+            <div class="room">
+              <div class="ava g3">工</div>
+              <div class="rmeta"><div class="rname">项目协作组</div><div class="rsub">57 人 · 2 小时前</div></div>
+              <span class="rexit">1</span>
+              <button class="pin on"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+            <div class="room">
+              <div class="ava g1">游</div>
+              <div class="rmeta"><div class="rname">游戏开黑群</div><div class="rsub">124 人 · 3 小时前</div></div>
+              <span class="rexit zero">0</span>
+              <button class="pin"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+            <div class="room">
+              <div class="ava g2">未</div>
+              <div class="rmeta"><div class="rname">未命名群 48291…</div><div class="rsub">未保存 · 203 人</div></div>
+              <span class="rexit zero">0</span>
+              <button class="pin"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+            <div class="room">
+              <div class="ava g3">邻</div>
+              <div class="rmeta"><div class="rname">邻居互助群</div><div class="rsub">89 人 · 昨天</div></div>
+              <span class="rexit zero">0</span>
+              <button class="pin"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></button>
+            </div>
+          </div>
+          <div class="side-foot">
+            <div class="spark-lb"><span>近 24h 退群</span><span class="num">共 11</span></div>
+            <div class="spark">
+              <i style="height:4px;opacity:.25"></i><i style="height:6px;opacity:.25"></i><i style="height:3px;opacity:.25"></i><i style="height:8px;opacity:.3"></i><i style="height:5px;opacity:.25"></i><i style="height:7px;opacity:.28"></i><i style="height:10px;opacity:.35"></i><i style="height:6px;opacity:.28"></i><i style="height:12px;opacity:.4"></i><i style="height:9px;opacity:.32"></i><i style="height:14px;opacity:.45"></i><i style="height:8px;opacity:.3"></i><i style="height:5px;opacity:.25"></i><i style="height:11px;opacity:.38"></i><i style="height:16px;opacity:.5"></i><i style="height:9px;opacity:.32"></i><i style="height:7px;opacity:.28"></i><i style="height:13px;opacity:.42"></i><i style="height:18px;opacity:.55"></i><i style="height:10px;opacity:.35"></i><i style="height:15px;opacity:.48"></i><i style="height:20px;opacity:.62"></i><i style="height:17px;opacity:.55"></i><i style="height:26px;opacity:.9"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="main">
+          <div class="stat-row">
+            <div class="stat"><div class="v leave-c">7</div><div class="l">今日退群<span class="trend up">+3 ▲</span></div></div>
+            <div class="stat"><div class="v">23</div><div class="l">今日事件<span class="trend dn">-5 ▼</span></div></div>
+            <div class="stat"><div class="v">220</div><div class="l">监控群</div></div>
+            <div class="stat"><div class="v">31,208</div><div class="l">覆盖成员</div></div>
+          </div>
+
+          <div class="fbar">
+            <div class="tabs">
+              <button class="tab active">全部</button>
+              <button class="tab"><span class="tdot" style="background:var(--leave)"></span>主动退群</button>
+              <button class="tab"><span class="tdot" style="background:var(--kick)"></span>被踢出群</button>
+              <button class="tab"><span class="tdot" style="background:var(--join)"></span>加入群聊</button>
+              <button class="tab"><span class="tdot" style="background:var(--recall)"></span>撤回事件</button>
+            </div>
+            <div class="fsearch">
+              <svg viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input placeholder="搜昵称 / wxid / 群名"><kbd>/</kbd>
+            </div>
+            <button class="fsel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/></svg>今天<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button class="fsel">最新在前<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+          </div>
+
+          <div class="stream">
+            <div class="day-sep">今天 12/08</div>
+            <div class="evt fresh">
+              <div class="eico kick"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">Annie_1998</span><span class="tag kick">被移出群聊</span></div>
+                <div class="el2"><span class="wxid">wxid_x8f2k1m9p</span><span>·</span><span class="rm">技术交流 · 一群</span><span>·</span><span>操作人 群主</span><span>·</span><span class="src">事件</span></div>
+              </div>
+              <div class="etime"><div class="t">16:42:18</div><div class="d">刚刚</div></div>
+            </div>
+            <div class="evt">
+              <div class="eico leave"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">Momo</span><span class="tag leave">主动退群</span></div>
+                <div class="el2"><span class="wxid">wxid_a1b2c3d4e</span><span>·</span><span class="rm">游戏开黑群</span><span>·</span><span class="src">轮询</span></div>
+              </div>
+              <div class="etime"><div class="t">16:20:05</div><div class="d">22 分钟前</div></div>
+            </div>
+            <div class="evt">
+              <div class="eico recall"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">Kevin</span><span class="tag recall">撤回消息</span></div>
+                <div class="el2"><span class="wxid">wxid_z9y8x7w6v</span><span>·</span><span class="rm">项目协作组</span><span>·</span><span class="src">事件</span></div>
+                <div class="recall-orig">明天下午 3 点评审会议室需要改到 4 点，麻烦大家看一下邮件</div>
+              </div>
+              <div class="etime"><div class="t">15:58:44</div><div class="d">44 分钟前</div></div>
+            </div>
+            <div class="evt">
+              <div class="eico join"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">小鹿</span><span class="tag join">加入群聊</span></div>
+                <div class="el2"><span class="wxid miss">未绑定 wxid</span><span>·</span><span class="rm">邻居互助群</span><span>·</span><span>操作人 邀请</span><span>·</span><span class="src">轮询</span></div>
+              </div>
+              <div class="etime"><div class="t">15:31:02</div><div class="d">1 小时前</div></div>
+            </div>
+            <div class="evt">
+              <div class="eico leave"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">Dexter</span><span class="tag leave">主动退群</span></div>
+                <div class="el2"><span class="wxid">wxid_q2w3e4r5t</span><span>·</span><span class="rm">技术交流 · 一群</span><span>·</span><span class="src">启动补报</span></div>
+              </div>
+              <div class="etime"><div class="t">14:57:39</div><div class="d">2 小时前</div></div>
+            </div>
+            <div class="evt">
+              <div class="eico kick"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">临时账号_772</span><span class="tag kick">被移出群聊</span></div>
+                <div class="el2"><span class="wxid">wxid_p0o9i8u7y</span><span>·</span><span class="rm">未命名群 48291…</span><span>·</span><span>操作人 管理员</span><span>·</span><span class="src">轮询</span></div>
+              </div>
+              <div class="etime"><div class="t">13:12:50</div><div class="d">3 小时前</div></div>
+            </div>
+            <div class="day-sep">昨天 12/07</div>
+            <div class="evt">
+              <div class="eico leave"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain">
+                <div class="el1"><span class="who">Grace</span><span class="tag leave">主动退群</span></div>
+                <div class="el2"><span class="wxid">wxid_n1m2b3v4c</span><span>·</span><span class="rm">邻居互助群</span><span>·</span><span class="src">轮询</span></div>
+              </div>
+              <div class="etime"><div class="t">22:40:11</div><div class="d">昨天</div></div>
+            </div>
+            <div class="loadmore"><button class="btn-ghost">加载更早</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="toast">已刷新，发现 2 个新变动</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 2. 事件详情面板 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>② 事件详情面板</b><span>点击事件行后右侧滑入 · 含该成员相关事件历史</span></div>
+    <div class="win mid">
+      <div class="tbar" style="height:44px">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b><i>群 迹</i></div></div>
+        <div class="svc stop"><span class="dot"></span>演示：详情面板展开态</div>
+      </div>
+      <div class="win-main">
+        <div class="main" style="opacity:.45">
+          <div class="stream" style="padding:14px 20px">
+            <div class="evt"><div class="eico kick"></div><div class="emain"><div class="el1"><span class="who">Annie_1998</span></div></div></div>
+            <div class="evt"><div class="eico leave"></div><div class="emain"><div class="el1"><span class="who">Momo</span></div></div></div>
+            <div class="evt"><div class="eico join"></div><div class="emain"><div class="el1"><span class="who">小鹿</span></div></div></div>
+          </div>
+        </div>
+        <div class="detail">
+          <div class="dt-head"><h3>事件详情</h3><button class="tbtn" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="dt-body">
+            <div class="dt-id">
+              <div class="dt-ava g2">A</div>
+              <div><b>Annie_1998</b><code>wxid_x8f2k1m9p</code></div>
+            </div>
+            <div class="kv"><span class="k">事件类型</span><span class="v"><span class="tag kick">被移出群聊</span></span></div>
+            <div class="kv"><span class="k">所属群聊</span><span class="v">技术交流 · 一群</span></div>
+            <div class="kv"><span class="k">操作人</span><span class="v">群主</span></div>
+            <div class="kv"><span class="k">发生时间</span><span class="v num">2026-12-08 16:42:18</span></div>
+            <div class="kv"><span class="k">来源</span><span class="v"><span class="src">事件</span></span></div>
+            <div class="dt-sec">
+              <h4>该成员相关事件 · 3</h4>
+              <div class="hist">
+                <div class="hrow"><span class="hd" style="background:var(--join)"></span>加入群聊 · 邻居互助群<span class="ht num">11-02 09:14</span></div>
+                <div class="hrow"><span class="hd" style="background:var(--join)"></span>加入群聊 · 技术交流一群<span class="ht num">11-20 18:37</span></div>
+                <div class="hrow"><span class="hd" style="background:var(--kick)"></span>被移出群聊 · 技术交流一群<span class="ht num">12-08 16:42</span></div>
+              </div>
+            </div>
+            <div class="dt-sec">
+              <h4>备注</h4>
+              <div style="font-size:11.5px;color:var(--text-3);line-height:1.7">群成员变化由本地微信数据库与实时事件比对得出；撤回原文仅在开启撤回监控且捕获到内容时展示。</div>
+            </div>
+          </div>
+          <div class="dt-actions">
+            <button class="btn-sm">查看群成员</button>
+            <button class="btn-sm grn">复制 wxid</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 3. 群管理 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>③ 群聊管理</b><span>搜索 + 全选/反选/清空 + 已选计数 · 勾选写回 config.yaml</span></div>
+    <div class="win mid win-wrap">
+      <div class="tbar" style="height:44px;filter:blur(1px);opacity:.5">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b></div></div>
+      </div>
+      <div class="modal-mask">
+        <div class="modal">
+          <div class="m-head"><h3>选择要监控的群</h3><button class="tbtn" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="m-sub">勾选后保存生效，并写回 <code>config.yaml</code>（原文件注释会丢失）。</div>
+          <div class="m-search">
+            <svg viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input placeholder="搜索群名 / roomid">
+          </div>
+          <div class="m-tools">
+            <button class="btn-ghost">全选</button>
+            <button class="btn-ghost">反选</button>
+            <button class="btn-ghost">清空</button>
+            <span class="m-sel">已选 220 / 220 个</span>
+          </div>
+          <div class="m-body">
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">技术交流 · 一群</div><div class="rsub">48643172971@chatroom · 486 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">家人群</div><div class="rsub">22910457183@chatroom · 12 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">项目协作组</div><div class="rsub">57301284910@chatroom · 57 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">游戏开黑群</div><div class="rsub">84120397566@chatroom · 124 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">未命名群 48291… <span class="unnamed">未保存</span></div><div class="rsub">48291037562@chatroom · 203 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">邻居互助群</div><div class="rsub">17502938461@chatroom · 89 人</div></div></div>
+            <div class="pick on"><span class="ck"></span><div class="rmeta"><div class="rname">二手交易 · 本地</div><div class="rsub">63029475101@chatroom · 341 人</div></div></div>
+          </div>
+          <div class="m-foot">
+            <span class="st">已选 220 个</span>
+            <div class="btns"><button class="btn">取消</button><button class="btn pri">保存</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 4. 设置 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>④ 软件设置</b><span>推送 / 撤回 / 外观 / 数据 / 危险操作</span></div>
+    <div class="win mid win-wrap">
+      <div class="tbar" style="height:44px;filter:blur(1px);opacity:.5">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b></div></div>
+      </div>
+      <div class="modal-mask">
+        <div class="modal" style="width:min(520px,92%)">
+          <div class="m-head"><h3>设置</h3><button class="tbtn" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+          <div class="set-body">
+            <div class="set-sec">
+              <h4>监控</h4>
+              <div class="set-row"><div><div class="t">事件告警推送</div><div class="d">退群 / 被踢事件推送到外部通道（飞书 / 企业微信）</div></div><span class="sw on"></span></div>
+              <div class="set-row"><div><div class="t">撤回消息监控</div><div class="d">开启后记录撤回事件，并缓冲被撤原文</div></div><span class="sw on"></span></div>
+              <div class="set-row"><div><div class="t">轮询间隔</div><div class="d">手动刷新之外的自动比对周期</div></div><div class="seg"><button>30s</button><button class="on">60s</button><button>5min</button></div></div>
+            </div>
+            <div class="set-sec">
+              <h4>外观</h4>
+              <div class="set-row"><div><div class="t">主题</div><div class="d">跟随系统或手动指定</div></div><div class="seg"><button class="on">深色</button><button>浅色</button><button>跟随系统</button></div></div>
+            </div>
+            <div class="set-sec">
+              <h4>数据</h4>
+              <div class="set-row"><div><div class="t">数据目录</div><div class="d num" style="font-family:var(--mono);font-size:10.5px">%APPDATA%\wxmon\data</div></div><button class="btn" style="padding:5px 12px;font-size:11.5px">打开</button></div>
+            </div>
+            <div class="set-sec">
+              <h4>危险操作</h4>
+              <div class="set-row" style="border-color:rgba(239,68,68,.3)"><div><div class="t" style="color:var(--kick)">退出程序</div><div class="d">结束 wxmon 进程（托盘与监听一并停止）</div></div><button class="btn dng" style="padding:5px 12px;font-size:11.5px">退出</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 5. 微信连接异常 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑤ 微信连接异常</b><span>标题栏账号徽章变红 + 红色 banner + 事件区错误空态</span></div>
+    <div class="win mid">
+      <div class="tbar">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b><i>群 迹</i></div></div>
+        <div class="wx-chip" style="background:rgba(239,68,68,.07);border-color:rgba(239,68,68,.3)">
+          <span class="dot err"></span><b style="color:var(--text-2)">微信未连接</b>
+        </div>
+        <div class="svc err"><span class="dot"></span>微信离线 · 监听保持</div>
+        <div class="tb-actions"><div class="tsep"></div><div class="wc">
+          <button><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+          <button><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+          <button class="close"><svg viewBox="0 0 12 12"><path d="m1 1 10 10M11 1 1 11"/></svg></button>
+        </div></div>
+      </div>
+      <div class="main">
+        <div class="banner err">
+          <svg viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3z"/><path d="M12 9v4M12 17h.01"/></svg>
+          微信本地连接中断（微信可能已退出或锁屏）。监听进程仍在运行，恢复登录后将自动续接。
+          <button class="btn-sm" style="margin-left:auto">重试连接</button>
+        </div>
+        <div class="empty" style="height:auto;flex:1">
+          <div class="eico-lg" style="border-color:rgba(239,68,68,.3)"><svg viewBox="0 0 24 24" style="color:var(--kick)"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/><path d="M12 8v4M12 16h.01"/></svg></div>
+          <p>无法读取微信会话数据</p>
+          <span>请确认微信 4.2.0.53 已登录且未锁定，然后点击「重试连接」</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 6. 监听服务停止 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑥ 监听服务停止</b><span>状态徽章灰 · 全内容区停用态 + 启动按钮</span></div>
+    <div class="win mid">
+      <div class="tbar">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b><i>群 迹</i></div></div>
+        <div class="wx-chip"><span class="dot" style="background:var(--text-3);box-shadow:none"></span><b>DemoUser</b><code>wxid_demo0000000001</code></div>
+        <div class="svc stop"><span class="dot"></span>监听已停止</div>
+        <div class="tb-actions">
+          <button class="tbtn off" title="告警：停用中"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>
+          <div class="tsep"></div><div class="wc">
+          <button><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+          <button><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+          <button class="close"><svg viewBox="0 0 12 12"><path d="m1 1 10 10M11 1 1 11"/></svg></button>
+        </div></div>
+      </div>
+      <div class="main">
+        <div class="stat-row" style="opacity:.45">
+          <div class="stat"><div class="v">–</div><div class="l">今日退群</div></div>
+          <div class="stat"><div class="v">–</div><div class="l">今日事件</div></div>
+          <div class="stat"><div class="v">–</div><div class="l">监控群</div></div>
+          <div class="stat"><div class="v">–</div><div class="l">覆盖成员</div></div>
+        </div>
+        <div class="empty" style="flex:1">
+          <div class="eico-lg"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none" opacity=".7"/></svg></div>
+          <p>监听服务已停止</p>
+          <span>启动后将自动补报停止期间错过的成员变化</span>
+          <button class="btn-ghost" style="border-color:rgba(16,185,129,.4);color:var(--green-accent)">启动监听</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 7. 空数据 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑦ 空数据状态</b><span>首次运行 / 尚无事件</span></div>
+    <div class="win mid">
+      <div class="tbar" style="height:44px">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b><i>群 迹</i></div></div>
+        <div class="wx-chip"><span class="dot"></span><b>DemoUser</b><code>wxid_demo0000000001</code><span class="ver">微信 4.2.0.53</span></div>
+        <div class="svc"><span class="dot"></span>监听运行中 · 0 群</div>
+      </div>
+      <div class="main">
+        <div class="empty" style="flex:1">
+          <div class="eico-lg"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
+          <p>还没有监控中的群</p>
+          <span>选择要监控的群后，成员变化会实时出现在这里</span>
+          <button class="btn-ghost" style="border-color:rgba(16,185,129,.4);color:var(--green-accent)">选择监控群</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 8. 浅色主题 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑧ 浅色主题主界面</b><span>语义色压深保证白底可读 · 布局与深色完全一致</span></div>
+    <div class="win mid light">
+      <div class="tbar">
+        <div class="brand"><img src="../../src/wxmon/web/static/logo.png" alt=""><div class="bt"><b>GroupTrace</b><i>群 迹</i></div></div>
+        <div class="wx-chip"><span class="dot" style="background:#0E9F6E"></span><b>DemoUser</b><code>wxid_demo0000000001</code><span class="ver" style="color:#0E9F6E">微信 4.2.0.53</span></div>
+        <div class="svc"><span class="dot" style="background:#0E9F6E"></span>监听运行中 · 220 群</div>
+        <div class="tb-actions">
+          <button class="tbtn" title="主题"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+          <div class="tsep"></div><div class="wc">
+          <button><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+          <button><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+          <button class="close" style="background:#E81123;color:#fff"><svg viewBox="0 0 12 12"><path d="m1 1 10 10M11 1 1 11"/></svg></button>
+        </div></div>
+      </div>
+      <div class="win-main">
+        <div class="side">
+          <div class="side-sec">
+            <div class="nav-row active">全部群聊<span class="cnt">220</span></div>
+            <div class="nav-row">最近活跃<span class="cnt">36</span></div>
+            <div class="nav-row">今日有事件<span class="cnt badge">7</span></div>
+            <div class="nav-row">已置顶<span class="cnt">3</span></div>
+          </div>
+          <div class="ssearch"><input placeholder="搜群名 / ID"></div>
+          <div class="side-label">群聊 · 置顶优先</div>
+          <div class="rooms">
+            <div class="room active"><div class="ava g1">全</div><div class="rmeta"><div class="rname">全部群</div><div class="rsub">220 个群</div></div></div>
+            <div class="room"><div class="ava al">技</div><div class="rmeta"><div class="rname">技术交流 · 一群</div><div class="rsub">486 人 · 5 分钟前</div></div><span class="rexit">3</span></div>
+            <div class="room"><div class="ava g2">亲</div><div class="rmeta"><div class="rname">家人群</div><div class="rsub">12 人 · 1 小时前</div></div><span class="rexit zero">0</span></div>
+            <div class="room"><div class="ava g3">工</div><div class="rmeta"><div class="rname">项目协作组</div><div class="rsub">57 人 · 2 小时前</div></div><span class="rexit">1</span></div>
+            <div class="room"><div class="ava g1">游</div><div class="rmeta"><div class="rname">游戏开黑群</div><div class="rsub">124 人 · 3 小时前</div></div><span class="rexit zero">0</span></div>
+          </div>
+          <div class="side-foot">
+            <div class="spark-lb"><span>近 24h 退群</span><span class="num">共 11</span></div>
+            <div class="spark"><i style="height:4px;opacity:.2"></i><i style="height:7px;opacity:.25"></i><i style="height:10px;opacity:.32"></i><i style="height:6px;opacity:.22"></i><i style="height:13px;opacity:.4"></i><i style="height:9px;opacity:.3"></i><i style="height:15px;opacity:.45"></i><i style="height:8px;opacity:.28"></i><i style="height:12px;opacity:.38"></i><i style="height:18px;opacity:.55"></i><i style="height:11px;opacity:.35"></i><i style="height:26px;opacity:.85"></i></div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="stat-row">
+            <div class="stat"><div class="v" style="color:var(--leave)">7</div><div class="l">今日退群<span class="trend up">+3 ▲</span></div></div>
+            <div class="stat"><div class="v">23</div><div class="l">今日事件</div></div>
+            <div class="stat"><div class="v">220</div><div class="l">监控群</div></div>
+            <div class="stat"><div class="v">31,208</div><div class="l">覆盖成员</div></div>
+          </div>
+          <div class="fbar">
+            <div class="tabs">
+              <button class="tab active">全部</button>
+              <button class="tab">主动退群</button>
+              <button class="tab">被踢出群</button>
+              <button class="tab">加入群聊</button>
+              <button class="tab">撤回事件</button>
+            </div>
+            <div class="fsearch"><input placeholder="搜昵称 / wxid / 群名"></div>
+            <button class="fsel">今天<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button class="fsel">最新在前<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+          </div>
+          <div class="stream">
+            <div class="evt"><div class="eico kick"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain"><div class="el1"><span class="who">Annie_1998</span><span class="tag kick">被移出群聊</span></div>
+                <div class="el2"><span class="wxid">wxid_x8f2k1m9p</span><span>·</span><span class="rm">技术交流 · 一群</span><span>·</span><span>操作人 群主</span></div></div>
+              <div class="etime"><div class="t">16:42:18</div><div class="d">刚刚</div></div>
+            </div>
+            <div class="evt"><div class="eico leave"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+              <div class="emain"><div class="el1"><span class="who">Momo</span><span class="tag leave">主动退群</span></div>
+                <div class="el2"><span class="wxid">wxid_a1b2c3d4e</span><span>·</span><span class="rm">游戏开黑群</span></div></div>
+              <div class="etime"><div class="t">16:20:05</div><div class="d">22 分钟前</div></div>
+            </div>
+            <div class="evt"><div class="eico recall"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></div>
+              <div class="emain"><div class="el1"><span class="who">Kevin</span><span class="tag recall">撤回消息</span></div>
+                <div class="el2"><span class="wxid">wxid_z9y8x7w6v</span><span>·</span><span class="rm">项目协作组</span></div>
+                <div class="recall-orig">明天下午 3 点评审会议室需要改到 4 点，麻烦大家看一下邮件</div></div>
+              <div class="etime"><div class="t">15:58:44</div><div class="d">44 分钟前</div></div>
+            </div>
+            <div class="evt"><div class="eico join"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div>
+              <div class="emain"><div class="el1"><span class="who">小鹿</span><span class="tag join">加入群聊</span></div>
+                <div class="el2"><span class="wxid miss">未绑定 wxid</span><span>·</span><span class="rm">邻居互助群</span></div></div>
+              <div class="etime"><div class="t">15:31:02</div><div class="d">1 小时前</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 9. 事件类型对比（选中/hover/新事件） ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑨ 事件行状态规范</b><span>退群 / 被踢 / 入群 / 撤回 · hover / 选中 / 新事件高亮</span></div>
+    <div class="win" style="height:auto;padding:8px 0">
+      <div class="stream" style="padding:8px 12px">
+        <div class="evt fresh" style="border-bottom:none">
+          <div class="eico leave"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+          <div class="emain"><div class="el1"><span class="who">Momo</span><span class="tag leave">主动退群</span><span class="src">新事件 · 1.8s 高亮</span></div>
+            <div class="el2"><span class="wxid">wxid_a1b2c3d4e</span><span>·</span><span class="rm">游戏开黑群</span></div></div>
+          <div class="etime"><div class="t">16:20:05</div><div class="d">刚刚</div></div>
+        </div>
+        <div class="evt sel" style="border-bottom:none">
+          <div class="eico kick"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
+          <div class="emain"><div class="el1"><span class="who">Annie_1998</span><span class="tag kick">被移出群聊</span><span class="src">选中 · 右侧详情</span></div>
+            <div class="el2"><span class="wxid">wxid_x8f2k1m9p</span><span>·</span><span class="rm">技术交流 · 一群</span><span>·</span><span>操作人 群主</span></div></div>
+          <div class="etime"><div class="t">16:42:18</div><div class="d">刚刚</div></div>
+        </div>
+        <div class="evt" style="border-bottom:none">
+          <div class="eico join"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div>
+          <div class="emain"><div class="el1"><span class="who">小鹿</span><span class="tag join">加入群聊</span></div>
+            <div class="el2"><span class="wxid miss">未绑定 wxid</span><span>·</span><span class="rm">邻居互助群</span><span>·</span><span>操作人 邀请</span></div></div>
+          <div class="etime"><div class="t">15:31:02</div><div class="d">1 小时前</div></div>
+        </div>
+        <div class="evt" style="border-bottom:none">
+          <div class="eico recall"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></div>
+          <div class="emain"><div class="el1"><span class="who">Kevin</span><span class="tag recall">撤回消息</span></div>
+            <div class="el2"><span class="wxid">wxid_z9y8x7w6v</span><span>·</span><span class="rm">项目协作组</span></div>
+            <div class="recall-orig">评审会议室改到 4 点</div></div>
+          <div class="etime"><div class="t">15:58:44</div><div class="d">44 分钟前</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 10. Skeleton 加载 ═══════════ -->
+  <div class="shot">
+    <div class="shot-title"><b>⑩ 加载骨架</b><span>事件流首屏加载态</span></div>
+    <div class="win" style="height:300px;padding:8px 0">
+      <div class="stream" style="padding:8px 12px">
+        <div class="sk"><div class="b" style="width:32px;height:32px"></div><div style="flex:1"><div class="b" style="width:34%;height:13px;margin-bottom:8px"></div><div class="b" style="width:58%;height:10px"></div></div><div class="b" style="width:60px;height:22px"></div></div>
+        <div class="sk"><div class="b" style="width:32px;height:32px"></div><div style="flex:1"><div class="b" style="width:28%;height:13px;margin-bottom:8px"></div><div class="b" style="width:64%;height:10px"></div></div><div class="b" style="width:60px;height:22px"></div></div>
+        <div class="sk"><div class="b" style="width:32px;height:32px"></div><div style="flex:1"><div class="b" style="width:40%;height:13px;margin-bottom:8px"></div><div class="b" style="width:50%;height:10px"></div></div><div class="b" style="width:60px;height:22px"></div></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

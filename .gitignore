@@ -1,0 +1,53 @@
+# ═══════════ Python ═══════════
+__pycache__/
+*.py[cod]
+*.pyo
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# ═══════════ 运行时数据（含真实微信数据，绝不提交）═══════════
+config/config.yaml
+config/state.db
+config/state.db-*
+config/state-demo.db
+config/state-demo.db-*
+config/pins.json
+config/logs/
+events.jsonl
+*.log
+
+# ═══════════ 本地诊断产物 ═══════════
+wxmon_error.log
+_pre-sanitize/
+_preview/
+*.tmp
+
+# ═══════════ 编辑器 / 系统 ═══════════
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ═══════════ 临时脚本产物 ═══════════
+scripts/dev/__pycache__/
+scripts/dev/*.log
+
+# ═══════════ 不随仓库分发的素材 ═══════════
+# 1254px 品牌原图（各 1.6 MB，运行时只用 assets/png/ 的小图）
+# 矢量母版 assets/*.svg 已保留，可用 render_icons_unified.py 重新生成
+assets/*-1254.png
+
+# 开发期诊断与验收脚本（涉及本地库结构探查，按需保留在本地）
+scripts/dev/

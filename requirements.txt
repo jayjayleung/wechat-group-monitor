@@ -1,0 +1,28 @@
+# ═══════════════════════════════════════════════
+#  群聊守护 / GroupTrace — 依赖清单
+#  安装：pip install -r requirements.txt
+# ═══════════════════════════════════════════════
+
+# ── 核心：监控逻辑 ──────────────────────────────
+# 微信 3.9.x 通道（Hook 注入）
+wcferry>=39.3.3
+# 配置解析
+PyYAML>=6.0
+# 告警通道 HTTP 推送
+requests>=2.31
+# 微信 4.x 本地库读取（SQLCipher 加密库）
+sqlcipher3-wheels>=0.5
+# 微信 4.x 消息内容解压
+zstandard>=0.22
+
+# ── Web 控制台（浏览器模式）─────────────────────
+fastapi>=0.110
+uvicorn>=0.27
+
+# ── 桌面端（PySide6 原生窗口，推荐）──────────────
+# 提供 QMainWindow / QWebEngineView / QSystemTrayIcon
+PySide6>=6.6
+
+
+# ── 构建脚本用（可选，仅生成图标素材时需要）──────
+# pillow>=10.0

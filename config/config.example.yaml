@@ -1,0 +1,97 @@
+# ============ 微信客户端连接 ============
+wcf:
+  # WeChatFerry 的 rpc 地址；本机默认 rc 模式，留空即可（仅 3.9.x 生效）
+  host: 127.0.0.1
+  port: 10086
+  debug: false
+  # 客户端实现：auto（自动检测）/ wcferry（3.9.x Hook）/ db4（4.x 本地库轮询）
+  client: auto
+  # 微信 4.x 数据目录，留空自动探测（形如 D:\xwechat_files\wxid_xxx\db_storage）
+  db_root: null
+  # sdk 与微信版本不匹配时才需要，例如 "3.9.12.17"
+  wx_version: null
+
+# ============ 监控范围 ============
+monitor:
+  # 要监控的群：填 roomid（形如 12345678@chatroom）或完整群名
+  # 留空 [] 表示监控全部群（群多时消息会很多，建议显式列出）
+  rooms:
+    - "12345678@chatroom"
+    - "示例技术群"
+
+  # 全量成员 diff 兜底轮询间隔（秒）。系统消息可能漏，这一层保证不漏人。
+  # 群特别多时调大，避免频繁拉列表。0 = 关闭轮询（不建议）
+  poll_interval: 300
+
+  # 是否监听 10000 系统消息做准实时告警
+  event_driven: true
+
+  # 收到退群系统消息后，等待多久再拉成员列表（给微信同步时间，秒）
+  settle_delay: 1.5
+
+  # 同一人同一动作在该窗口内只告警一次（秒），用于事件+轮询去重
+  dedup_window: 120
+
+  # 只关心退群/被踢，忽略进群。
+  # 设为 false 才会记录「谁进群了」——想要入群提醒就改成 false。
+  only_exit: true
+
+  # 启动时是否报告「程序停机期间」发生的成员变化
+  report_startup_changes: true
+
+  # 撤回消息监听（默认关闭）。
+  # 开启后会缓冲普通消息原文，用于还原「谁撤回了什么」：
+  # 文字能完整还原，图片/语音/视频只能给出尺寸和时长（微信不落盘）。
+  recall_monitoring: false
+
+  # 忽略的 wxid（例如监控账号自己）
+  ignore_wxids: []
+
+# ============ 通知通道（可配多个，同时生效） ============
+notify:
+  at_all_on_kick: false      # 被踢时是否 @所有人
+  retries: 2
+  timeout: 10
+
+  channels:
+    # ---- 先开一个控制台通道，方便调试 ----
+    - type: console
+
+    # ---- 飞书群自定义机器人 ----
+    # - type: feishu
+    #   webhook: "https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx"
+    #   secret: ""                       # 开了「签名校验」才需要
+    #   # 推荐写法：密钥走环境变量，不写进 yaml
+    #   # webhook_env: FEISHU_WEBHOOK
+
+    # ---- 企业微信群机器人 ----
+    # - type: wecom
+    #   webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx"
+
+    # ---- 钉钉自定义机器人 ----
+    # - type: dingtalk
+    #   webhook: "https://oapi.dingtalk.com/robot/send?access_token=xxxx"
+    #   secret: "SECxxxx"
+
+    # ---- Telegram ----
+    # - type: telegram
+    #   bot_token: "123456:ABC-DEF"
+    #   chat_id: "-1001234567890"
+
+    # ---- Server酱 ----
+    # - type: serverchan
+    #   sendkey: "SCTxxxxxx"
+
+    # ---- 通用 Webhook（POST 结构化 JSON，方便接自建服务/n8n） ----
+    # - type: webhook
+    #   url: "http://127.0.0.1:8080/wxmon/hook"
+    #   headers:
+    #     Authorization: "Bearer xxxx"
+
+    # ---- 追加到本地 JSONL 文件 ----
+    # - type: file
+    #   path: "events.jsonl"
+
+# ============ 存储 ============
+storage:
+  db: "state.db"

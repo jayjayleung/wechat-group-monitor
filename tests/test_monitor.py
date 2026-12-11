@@ -1,0 +1,120 @@
+"""监控逻辑集成测试：用假微信客户端验证 diff / 绑定 wxid / 去抖。"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import pytest  # noqa: E402
+
+from wxmon.config import AppConfig, MonitorConfig, NotifyConfig, StorageConfig  # noqa: E402
+from wxmon.models import KICK, LEAVE, SystemEvent  # noqa: E402
+from wxmon.monitor import Monitor  # noqa: E402
+
+
+class FakeWx:
+    """可以随意改成员列表的假客户端。"""
+
+    def __init__(self):
+        self.members: dict[str, dict[str, str]] = {}
+        self.self_wxid = "wxid_self"
+        self.fail = False
+
+    def get_members(self, roomid, retries=3):
+        if self.fail:
+            return {}
+        return dict(self.members.get(roomid, {}))
+
+
+ROOM = "111@chatroom"
+
+
+@pytest.fixture()
+def mon(tmp_path):
+    cfg = AppConfig(
+        monitor=MonitorConfig(
+            rooms=[ROOM], poll_interval=0, settle_delay=0,
+            dedup_window=120, only_exit=True,
+        ),
+        notify=NotifyConfig(channels=[], retries=0),
+        storage=StorageConfig(db=str(tmp_path / "t.db")),
+        base_dir=tmp_path,
+    )
+    m = Monitor(cfg)
+    m.wx = FakeWx()
+    m.rooms = {ROOM: "测试群"}
+    m.store.upsert_room(ROOM, "测试群")
+    yield m
+    m.store.close()
+
+
+def test_baseline_silent(mon):
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    assert mon.poll_once() == 0          # 首次只建基线，不发告警
+    assert mon.store.load_members(ROOM) == {"wxid_a": "张三", "wxid_b": "李四"}
+    assert len(mon.store.recent_events()) == 0
+
+
+def test_poll_detects_leave(mon):
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    assert mon.poll_once() == 1
+    evs = mon.store.recent_events()
+    assert len(evs) == 1
+    assert evs[0]["action"] == LEAVE
+    assert evs[0]["wxid"] == "wxid_b"
+    assert evs[0]["name"] == "李四"
+    assert evs[0]["source"] == "poll"
+
+
+def test_poll_dedup(mon):
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon.poll_once()
+    # 名单没再变化，不会重复上报
+    assert mon.poll_once() == 0
+    assert len(mon.store.recent_events()) == 1
+
+
+def test_event_binds_wxid(mon):
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon._handle_member_event(ROOM, SystemEvent(action=LEAVE, name="李四", raw='"李四"退出了群聊'))
+    evs = mon.store.recent_events()
+    assert len(evs) == 1
+    assert evs[0]["wxid"] == "wxid_b"
+    assert evs[0]["resolved"] == 1
+
+
+def test_kick_event(mon):
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon._handle_member_event(
+        ROOM, SystemEvent(action=KICK, name="李四", operator="群主", raw='"群主"将"李四"移出了群聊')
+    )
+    evs = mon.store.recent_events()
+    assert evs[0]["action"] == KICK
+    assert evs[0]["operator"] == "群主"
+
+
+def test_members_unavailable_no_false_positive(mon):
+    """拉不到成员列表时，不能把全群当成退群。"""
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.fail = True
+    assert mon.poll_once() == 0
+    assert mon.store.load_members(ROOM) == {"wxid_a": "张三", "wxid_b": "李四"}
+
+
+def test_ignore_wxids(mon):
+    mon.cfg.monitor.ignore_wxids = ["wxid_self"]
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_self": "我"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    assert mon.poll_once() == 0
+    assert len(mon.store.recent_events()) == 0

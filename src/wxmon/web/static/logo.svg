@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0.08" y1="0" x2="0.92" y2="1">
+      <stop offset="0" stop-color="#3AE99C"/>
+      <stop offset="0.38" stop-color="#16B96F"/>
+      <stop offset="1" stop-color="#04361F"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.64" cy="0.06" r="0.95">
+      <stop offset="0" stop-color="#C4FFE6" stop-opacity="0.8"/>
+      <stop offset="0.5" stop-color="#63F0AE" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.7" stop-color="#F4FFF9"/>
+      <stop offset="1" stop-color="#D9F7E7"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E9FFF5"/>
+    </linearGradient>
+    <radialGradient id="dot" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.4" stop-color="#EAFFF4" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#9DFFD0" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="bubbleClip">
+      <rect x="210" y="300" width="580" height="320" rx="160"/>
+      <path d="M 330 596 L 246 742 L 440 620 Z"/>
+    </clipPath>
+  </defs>
+
+  <rect x="96" y="96" width="832" height="832" rx="212" fill="url(#bg)"/>
+  <rect x="96" y="96" width="832" height="832" rx="212" fill="url(#sheen)"/>
+  <rect x="112" y="112" width="800" height="800" rx="198" fill="none" stroke="#CFFFE8" stroke-opacity="0.26" stroke-width="5"/>
+
+  <g fill="none" stroke="#8DF5C5" stroke-linecap="round">
+    <circle cx="560" cy="470" r="330" stroke-opacity="0.14" stroke-width="10"/>
+    <circle cx="560" cy="470" r="248" stroke-opacity="0.22" stroke-width="10"/>
+    <circle cx="560" cy="470" r="168" stroke-opacity="0.3" stroke-width="9"/>
+    <path d="M560 470 L 776 292" stroke-opacity="0.42" stroke-width="9"/>
+  </g>
+
+  <circle cx="778" cy="288" r="66" fill="url(#dot)"/>
+  <circle cx="778" cy="288" r="20" fill="#FFFFFF"/>
+
+  <rect x="210" y="300" width="580" height="320" rx="160" fill="#04331F" opacity="0.22" transform="translate(0 14)"/>
+  <path d="M 330 596 L 246 742 L 440 620 Z" fill="#04331F" opacity="0.22" transform="translate(0 14)"/>
+  <rect x="210" y="300" width="580" height="320" rx="160" fill="url(#bubble)"/>
+  <path d="M 330 596 L 246 742 L 440 620 Z" fill="url(#bubble)"/>
+
+  <g clip-path="url(#bubbleClip)" fill="#12B36C">
+    <path d="M 336 620 Q 336 574 392 574 Q 448 574 448 620 Z"/>
+    <path d="M 552 620 Q 552 574 608 574 Q 664 574 664 620 Z"/>
+    <path d="M 404 620 Q 404 556 500 556 Q 596 556 596 620 Z"/>
+    <circle cx="392" cy="526" r="38"/>
+    <circle cx="608" cy="526" r="38"/>
+    <circle cx="500" cy="508" r="54"/>
+  </g>
+
+  <!-- 铃铛：白色实体 + 深色细边 + 贴边信号弧 -->
+  <g>
+    <g fill="none" stroke="#C8FFE6" stroke-linecap="round" opacity="0.9">
+      <path d="M 872 560 a 70 70 0 0 1 18 46" stroke-width="12"/>
+      <path d="M 902 534 a 112 112 0 0 1 26 72" stroke-width="12"/>
+    </g>
+    <path d="M 700 668
+             C 700 602 726 586 726 542
+             a 49 49 0 0 1 98 0
+             C 824 586 850 602 850 668
+             Z"
+          fill="#04331F" opacity="0.22" transform="translate(0 12)"/>
+    <path d="M 700 668
+             C 700 602 726 586 726 542
+             a 49 49 0 0 1 98 0
+             C 824 586 850 602 850 668
+             Z"
+          fill="url(#bell)" stroke="#0A4A31" stroke-opacity="0.18" stroke-width="5"/>
+    <rect x="688" y="662" width="172" height="30" rx="15" fill="url(#bell)" stroke="#0A4A31" stroke-opacity="0.18" stroke-width="5"/>
+    <circle cx="774" cy="708" r="18" fill="url(#bell)" stroke="#0A4A31" stroke-opacity="0.18" stroke-width="5"/>
+  </g>
+</svg>

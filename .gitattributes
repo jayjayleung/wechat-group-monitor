@@ -1,0 +1,15 @@
+# 统一换行符，避免 Windows 上的 CRLF 警告
+* text=auto eol=lf
+
+# 明确二进制文件
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary
+
+# Windows 脚本保留 CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 打包配置保持原样
+*.spec text
