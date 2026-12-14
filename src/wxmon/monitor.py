@@ -143,9 +143,12 @@ class Monitor:
                 if report:
                     only_exit = bool(getattr(self.cfg.monitor, "only_exit", False))
                     # 启动补报是「兜底」：同一件事可能已被回溯补报过
-                    # （回溯按消息时间记，启动按当前时间记，两者能差几十分钟），
-                    # 所以这里用 1 小时的宽窗口去重。
-                    win = 3600.0
+                    #（回溯按消息时间记，启动按当前时间记，两者能差几十分钟
+                    #  甚至数小时：一个群 6 小时回溯窗口内的事件全会被补，
+                    #  程序隔了几小时再启动时，上一批的 ts 与本批能差 6 小时）。
+                    # 所以窗口要与回溯窗口一致（6 小时），否则同一件事
+                    # 会被记两条（event 一条 + startup 一条）。
+                    win = 6 * 3600.0
                     for w, n in gone:
                         self._emit(rid, rname, LEAVE, w, n, source="startup",
                                    dedup_window=win)
@@ -285,7 +288,9 @@ class Monitor:
         if ev.action == SELF_LEAVE:
             log.warning("机器人账号已被退出群 %s", rname)
             self._emit(roomid, rname, SELF_LEAVE, getattr(self.wx, "self_wxid", ""),
-                       "本账号", source="event", ts=msg_ts, msg_id=msg_id)
+                       "本账号", source="event", ts=msg_ts, msg_id=msg_id,
+                       dedup_window=(6 * 3600.0 if msg_ts and (time.time() - msg_ts) > 180
+                                     else None))
             return
         if ev.action == UNKNOWN:
             return
@@ -317,6 +322,14 @@ class Monitor:
                     wxid, name = w, n
                     matched_wxid = w
                     break
+            # 回溯补报兜底：历史 join 事件处理时，快照往往已是最新
+            #（启动建档先跑完），人已在 came 之外了，只能在当前成员里找。
+            if wxid is None and ev.action == JOIN:
+                for w, n in new.items():
+                    if n == ev.name or normalize(n) == normalize(ev.name):
+                        wxid, name = w, n
+                        matched_wxid = w
+                        break
             if wxid is None and len(pool) == 1 and ev.action in (
                     LEAVE, KICK, JOIN):
                 wxid, name = pool[0]
@@ -325,9 +338,20 @@ class Monitor:
             if gone or came:
                 self.store.replace_members(roomid, new)
 
+        # 去重窗口按来源分流：
+        #   实时事件（msg_ts 就是现在）→ 默认 120 秒，保留对抖动的合并
+        #   回溯补报（msg_ts 是几小时前）→ 6 小时，覆盖 poll/startup 记的同一件事
+        #     这两个来源的 ts 差几分钟到几小时，120 秒窗口完全拦不住，
+        #     结果是每次重启同一件入群/退群被记两条（踩过：11 组重复）。
+        dedup_win: Optional[float] = None
+        now_ts = time.time()
+        if msg_ts and (now_ts - msg_ts) > 180:
+            dedup_win = 6 * 3600.0
+
         self._emit(roomid, rname, ev.action, wxid, name,
                    operator=ev.operator, raw=ev.raw, source="event",
-                   resolved=wxid is not None, ts=msg_ts, msg_id=msg_id)
+                   resolved=wxid is not None, ts=msg_ts, msg_id=msg_id,
+                   dedup_window=dedup_win)
 
         # 补报成员 diff 里发现、但系统消息没提到的新成员（防止漏报）。
         # 已被上面那条主事件覆盖的人要跳过，否则同一个人会报两次。
@@ -336,7 +360,8 @@ class Monitor:
                 if w == matched_wxid:
                     continue
                 self._emit(roomid, rname, JOIN, w, n, source="event",
-                           ts=msg_ts, msg_id=f"{msg_id}:{w}")
+                           ts=msg_ts, msg_id=f"{msg_id}:{w}",
+                           dedup_window=dedup_win)
 
     # ---------------- 轮询兜底 ----------------
     def _poll_loop(self) -> None:
@@ -453,11 +478,19 @@ class Monitor:
             if not gone and not came:
                 continue
             self.store.replace_members(rid, new)
+            # 轮询与回溯/启动补报会看到同一件事：
+            #   poll   记录时用「当前时刻」，且没有 msg_id（成员 diff 拿不到）
+            #   event  记录时用「消息真实时间」，两者能差几分钟到几小时
+            # 120 秒的默认窗口拦不住，唯一索引也因 msg_id 为空而失效。
+            # 这里统一用 6 小时窗口兜住跨来源重复。
+            win = 6 * 3600.0
             for w, n in gone:
-                count += int(self._emit(rid, rname, LEAVE, w, n, source="poll"))
+                count += int(self._emit(rid, rname, LEAVE, w, n, source="poll",
+                                        dedup_window=win))
             if not self.cfg.monitor.only_exit:
                 for w, n in came:
-                    count += int(self._emit(rid, rname, JOIN, w, n, source="poll"))
+                    count += int(self._emit(rid, rname, JOIN, w, n, source="poll",
+                                            dedup_window=win))
         return count
 
     # ---------------- 成员档案缓存（微信号 / 头像 md5） ----------------
@@ -511,8 +544,15 @@ class Monitor:
                                             float(ts)):
                 log.debug("精确去重跳过: %s %s %s", room_name, name, action)
                 return False
+            # extra（原文匹配）只对撤回启用：
+            #   join/leave 的四个来源里，event 带系统消息原文、poll/startup
+            #   不带，raw 不相等会让「同一人同一群同一动作」的去重彻底失效，
+            #   结果就是同一件事被 event 和 poll 各记一条（踩过，11 组重复）。
+            #   撤回必须保留：同一人 2 分钟内撤两条要各记一条，
+            #   靠 msg_id 唯一索引 + 原文共同兜。
+            extra = raw if action == RECALL else None
             if self.store.seen_recently(room_id, wxid, name, action, window,
-                                        extra=raw if action == RECALL else None):
+                                        extra=extra):
                 log.debug("去抖跳过: %s %s %s", room_name, name, action)
                 return False
 

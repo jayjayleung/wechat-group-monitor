@@ -33,6 +33,7 @@
     error: null,
     seen: new Set(),
     pins: new Set(),
+    roomRead: {},          // 按群已读：room_id -> 最后已读事件 ts（localStorage 持久化）
     roomQ: '',
     roomOnlyToday: false,
     range: 'all',
@@ -281,6 +282,54 @@
     }).join('');
   }
 
+  /* ───────── 群级已读跟踪 ─────────
+     角标语义从「24h 退群数」改成「有我没看过的新事件」。
+     原实现直接渲染 exits_24h，那是滚动统计值，点进群不会清零，
+     看起来像未读角标却永远不消失。现在按 room_id 记录已读水位：
+     点进群即清，来新事件再出现。 */
+
+  function roomReadMap() {
+    return state.roomRead || (state.roomRead = {});
+  }
+
+  function roomLastTs(roomId) {
+    const r = state.rooms.find((x) => x.room_id === roomId);
+    return (r && r.last_ts) || 0;
+  }
+
+  function roomUnread(room) {
+    const last = (room && room.last_ts) || 0;
+    const read = roomReadMap()[room.room_id] || 0;
+    // 静音群不计角标（与后端 tier=muted 语义一致）
+    if ((room.tier || 'normal') === 'muted') return 0;
+    return last > read ? ((room.exits_24h || 1)) : 0;
+  }
+
+  function markRoomRead(roomId) {
+    if (!roomId) return;
+    roomReadMap()[roomId] = roomLastTs(roomId) || Date.now() / 1000;
+    saveRoomRead();
+  }
+
+  function markAllRoomsRead() {
+    const m = roomReadMap();
+    state.rooms.forEach((r) => { m[r.room_id] = r.last_ts || Date.now() / 1000; });
+    saveRoomRead();
+  }
+
+  function saveRoomRead() {
+    try {
+      localStorage.setItem('wxmon-room-read', JSON.stringify(roomReadMap()));
+    } catch (e) { /* 隐私模式忽略 */ }
+  }
+
+  function loadRoomRead() {
+    try {
+      const raw = localStorage.getItem('wxmon-room-read');
+      if (raw) state.roomRead = JSON.parse(raw) || {};
+    } catch (e) { state.roomRead = {}; }
+  }
+
   // ───────── 渲染：群列表 ─────────
   function renderRooms() {
     const box = $('roomList');
@@ -345,9 +394,13 @@
           return h;
         };
         const colorCls = 'ra-' + (Math.abs(hashCode(disp.name || r.room_id)) % 6);
-        const badge = (r.exits_24h || 0) > 0
-          ? `<span class="badge-exit">${r.exits_24h}</span>`
-          : '<span class="badge-exit zero">0</span>';
+        // 角标 = 「这个群有我没看过的新事件」，不是单纯的 24h 退群数。
+        // 早先直接显示 exits_24h：那是滚动统计值，点进群也不会清零，
+        // 看起来像未读角标却永远不消失。现在用 roomRead 记录每群已读水位：
+        // 只有最近事件比已读水位新时才显示，点进去即清，来新事件再出现。
+        const badge = roomUnread(r)
+          ? `<span class="badge-exit" title="有新事件 · 24h 退群 ${r.exits_24h}">${r.exits_24h}</span>`
+          : '';
         const pinIcon = isPinned
           ? `<span class="pin-i"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg></span>`
           : '';
@@ -361,7 +414,7 @@
           <div class="room-ava ${colorCls}">${esc((disp.name || '群').slice(0, 1))}<img
             src="/api/avatar/${encodeURIComponent(r.room_id)}"
             data-base="/api/avatar/${encodeURIComponent(r.room_id)}"
-            alt="" loading="lazy" onerror="${AVATAR_RETRY}"></div>
+            alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}"></div>
           <div class="room-meta">
             <div class="room-name">${pinIcon}${esc(disp.name)}</div>
             <div class="room-sub">${sub}</div>
@@ -375,8 +428,12 @@
 
     box.querySelectorAll('.room-item').forEach((el) => {
       el.onclick = () => {
-        state.room = el.dataset.room;
+        const rid = el.dataset.room;
+        state.room = rid;
         state.offset = 0;
+        // 点进某个群 = 该群已读；点「全部群聊」= 当前列表里的事件都算看过
+        if (rid) markRoomRead(rid);
+        else markAllRoomsRead();
         renderRooms();
         updateFilterHint();
         loadEvents(true);
@@ -602,6 +659,12 @@
   // 尽早放弃会导致「只有撤回有头像、退群没有」（撤回者本地通常有缓存）。
   // 失败到上限时不再 remove 节点，只标记 data-dead，避免后续渲染失去重试机会。
   const AVATAR_RETRY_DELAYS = [900, 1400, 2200, 3200, 4500, 6000];   // 共约 18 秒
+  // 头像加载失败重试 + 破图消除。
+  // img 默认透明（CSS opacity:0)，加载成功打 data-ok 才显出来；
+  // 失败重试到上限后隐藏节点，下层只剩首字母色块 —— 不然浏览器会
+  // 画一个原生破图图标，看着像坏了。保留节点的意义是：下次重新渲染
+  // （比如后端把图下载好了）时还会再走一遍加载，而不是被永久删除。
+  const AVATAR_ONLOAD = `(function(img){img.dataset.ok='1';})(this)`;
   const AVATAR_RETRY = `(function(img){
     var n = +(img.dataset.try || 0);
     var delays = ${JSON.stringify([900, 1400, 2200, 3200, 4500, 6000])};
@@ -611,7 +674,8 @@
         img.src = img.dataset.base + (img.dataset.base.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
       }, delays[n]);
     } else {
-      img.dataset.dead = '1';   // 保留节点：下次重新渲染时还会再试
+      img.dataset.dead = '1';
+      img.style.display = 'none';
     }
   })(this)`;
 
@@ -624,7 +688,7 @@
       return `<div class="${cls} has-img av-c${Math.abs(hashCode(seed)) % 6}">${initial}`
         + `<img src="/api/avatar/${encodeURIComponent(wxid)}"`
         + ` data-base="/api/avatar/${encodeURIComponent(wxid)}"`
-        + ` alt="" loading="lazy" onerror="${AVATAR_RETRY}"></div>`;
+        + ` alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}"></div>`;
     }
     return `<div class="${cls} av-c${Math.abs(hashCode(seed)) % 6}">${initial}</div>`;
   }
@@ -949,7 +1013,7 @@
       ava.innerHTML = `${esc(seed.slice(0, 1))}`
         + `<img src="/api/avatar/${encodeURIComponent(ev.wxid)}"`
         + ` data-base="/api/avatar/${encodeURIComponent(ev.wxid)}"`
-        + ` alt="" onerror="${AVATAR_RETRY}">`;
+        + ` alt="" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}">`;
     } else {
       ava.textContent = seed.slice(0, 1);
     }
@@ -1022,7 +1086,7 @@
     if (ico && ev.room_id) {
       ico.innerHTML = `<img src="/api/avatar/${encodeURIComponent(ev.room_id)}"`
         + ` data-base="/api/avatar/${encodeURIComponent(ev.room_id)}"`
-        + ` alt="" loading="lazy" onerror="${AVATAR_RETRY}">`;
+        + ` alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}">`;
     }
 
     // 该成员相关事件历史（从已加载事件里找，真实数据）
@@ -1641,7 +1705,7 @@
             esc((m.name || m.wxid || '?').slice(0, 1))}<img
               src="/api/avatar/${encodeURIComponent(m.wxid)}"
               data-base="/api/avatar/${encodeURIComponent(m.wxid)}"
-              alt="" loading="lazy" onerror="${AVATAR_RETRY}"></div>
+              alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}"></div>
           <div class="m-main">
             <div class="m-top">
               <span class="m-name">${esc(m.name || '（无昵称）')}</span>
@@ -2389,6 +2453,7 @@
   // ───────── 启动 ─────────
   async function boot() {
     initTheme();
+    loadRoomRead();
     bind();
 
     // 深链：?room=xxx&action=kick&open=members|manage
