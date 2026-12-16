@@ -163,8 +163,8 @@ class Monitor:
                     # 三路都尊重同一个开关，否则会出现「重启才看到入群」的怪现象。
                     if not only_exit:
                         for w, n in came:
-                            self._emit(rid, rname, JOIN, w, n, source="startup",
-                                       dedup_window=win, ts_exact=False)
+                            self._emit_join(rid, rname, w, n, source="startup",
+                                            dedup_window=win)
             self.store.replace_members(rid, new)
         log.info("启动快照校验完成（%d 个群）", len(self.rooms))
 
@@ -496,8 +496,8 @@ class Monitor:
                                         dedup_window=win, ts_exact=False))
             if not self.cfg.monitor.only_exit:
                 for w, n in came:
-                    count += int(self._emit(rid, rname, JOIN, w, n, source="poll",
-                                            dedup_window=win, ts_exact=False))
+                    count += int(self._emit_join(rid, rname, w, n, source="poll",
+                                                 dedup_window=win))
         return count
 
     # ---------------- 成员档案缓存（微信号 / 头像 md5） ----------------
@@ -531,6 +531,32 @@ class Monitor:
             log.debug("profiles 写入失败", exc_info=True)
 
     # ---------------- 上报 ----------------
+    def _emit_join(self, room_id: str, room_name: str, wxid: Optional[str],
+                   name: str, source: str,
+                   dedup_window: Optional[float] = None) -> bool:
+        """补报/轮询发现的入群事件：先回查入群系统消息，能拿到就用真实时间。
+
+        微信 4.x 会保存「X 邀请 Y 加入了群聊」，所以入群和退群不对称：
+        入群的真实时间和邀请人通常都能捞回来，退群则完全拿不到
+        （消息库里没有「X 退出了群聊」）。捞不到才退回检测时间语义。
+        """
+        notice = None
+        try:
+            if self.wx is not None and hasattr(self.wx, "find_join_notice"):
+                notice = self.wx.find_join_notice(room_id, name)
+        except Exception:
+            log.debug("入群消息回查失败: %s %s", room_name, name, exc_info=True)
+
+        if notice and notice.get("ts"):
+            log.info("[%s] 入群事件回查到系统消息（%s 邀请），使用真实时间",
+                     room_name, notice.get("operator") or "未知")
+            return self._emit(room_id, room_name, JOIN, wxid, name,
+                              operator=notice.get("operator") or None,
+                              source=source, dedup_window=dedup_window,
+                              ts=notice["ts"], ts_exact=True)
+        return self._emit(room_id, room_name, JOIN, wxid, name, source=source,
+                          dedup_window=dedup_window, ts_exact=False)
+
     def _emit(self, room_id: str, room_name: str, action: str,
               wxid: Optional[str], name: str, operator: Optional[str] = None,
               raw: str = "", source: str = "event", resolved: bool = False,

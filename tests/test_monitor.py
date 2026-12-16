@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pytest  # noqa: E402
 
 from wxmon.config import AppConfig, MonitorConfig, NotifyConfig, StorageConfig  # noqa: E402
-from wxmon.models import KICK, LEAVE, SystemEvent  # noqa: E402
+from wxmon.models import JOIN, KICK, LEAVE, SystemEvent  # noqa: E402
 from wxmon.monitor import Monitor  # noqa: E402
 
 
@@ -20,11 +20,15 @@ class FakeWx:
         self.members: dict[str, dict[str, str]] = {}
         self.self_wxid = "wxid_self"
         self.fail = False
+        self.join_notices: dict = {}
 
     def get_members(self, roomid, retries=3):
         if self.fail:
             return {}
         return dict(self.members.get(roomid, {}))
+
+    def find_join_notice(self, room_id, name, since=None):
+        return self.join_notices.get((room_id, name))
 
 
 ROOM = "111@chatroom"
@@ -39,6 +43,26 @@ def mon(tmp_path):
         ),
         notify=NotifyConfig(channels=[], retries=0),
         storage=StorageConfig(db=str(tmp_path / "t.db")),
+        base_dir=tmp_path,
+    )
+    m = Monitor(cfg)
+    m.wx = FakeWx()
+    m.rooms = {ROOM: "测试群"}
+    m.store.upsert_room(ROOM, "测试群")
+    yield m
+    m.store.close()
+
+
+@pytest.fixture()
+def mon_all(tmp_path):
+    """only_exit=False 的监控实例：入群事件才不会被过滤掉。"""
+    cfg = AppConfig(
+        monitor=MonitorConfig(
+            rooms=[ROOM], poll_interval=0, settle_delay=0,
+            dedup_window=120, only_exit=False,
+        ),
+        notify=NotifyConfig(channels=[], retries=0),
+        storage=StorageConfig(db=str(tmp_path / "ta.db")),
         base_dir=tmp_path,
     )
     m = Monitor(cfg)
@@ -113,6 +137,40 @@ def test_kick_event(mon):
     evs = mon.store.recent_events()
     assert evs[0]["action"] == KICK
     assert evs[0]["operator"] == "群主"
+
+
+def test_poll_join_backfills_notice(mon_all):
+    """轮询发现入群时，回查系统消息拿真实时间和邀请人。
+
+    入群和退群不对称：微信存「X 邀请 Y 加入了群聊」，所以入群的真实时间
+    和邀请人都能捞回来；退群没有这类消息，只能停留在检测时间。
+    """
+    mon_all.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon_all.poll_once()
+    real_ts = 1700000000.0
+    mon_all.wx.join_notices[(ROOM, "李四")] = {"ts": real_ts, "operator": "王五"}
+    mon_all.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    assert mon_all.poll_once() == 1
+    evs = mon_all.store.recent_events()
+    assert len(evs) == 1
+    assert evs[0]["action"] == JOIN
+    assert evs[0]["operator"] == "王五"
+    assert abs(evs[0]["ts"] - real_ts) < 1
+    assert evs[0]["ts_exact"] == 1
+
+
+def test_poll_join_without_notice_falls_back(mon_all):
+    """回查不到入群消息：保持检测时间语义，不编造。"""
+    mon_all.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon_all.poll_once()
+    before = mon_all.store.recent_events()
+    assert len(before) == 0
+    mon_all.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    assert mon_all.poll_once() == 1
+    evs = mon_all.store.recent_events()
+    assert evs[0]["action"] == JOIN
+    assert evs[0]["operator"] is None
+    assert evs[0]["ts_exact"] == 0
 
 
 def test_members_unavailable_no_false_positive(mon):

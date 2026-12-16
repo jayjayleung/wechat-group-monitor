@@ -970,6 +970,85 @@ class WxClientV4:
     _msg_backfill_seconds = 6 * 3600.0
     _msg_backfill_limit = 300         # 最多补这么多条，防刷爆
 
+    # ---------------- 入群消息回查（补报/轮询用） ----------------
+    # 退群/踢人：微信 4.x 不存系统消息，只能靠成员比对，时间和操作人都不可知。
+    # 入群：微信**会**存「X 邀请 Y 加入了群聊」/「Y 通过扫描…加入群聊」，
+    #       所以补报/轮询发现有人进群时，可以回查这条消息，把真实时间和
+    #       邀请人捞回来，不必退化成「检测时间 + 无操作人」。
+    _JOIN_LOOKBACK = 6 * 3600.0
+
+    def find_join_notice(self, room_id: str, name: str,
+                         since: Optional[float] = None) -> Optional[dict]:
+        """回查某人的入群系统消息，返回 {"ts": float, "operator": str}。
+
+        找不到（消息已过期、群太老、或者微信没存）就返回 None，
+        调用方保持「检测时间」语义，不能凭猜。
+        """
+        if not room_id or not name or not self.db_dir:
+            return None
+        cut = int((since or (time.time() - self._JOIN_LOOKBACK)))
+        cache_key = (room_id, name, cut // 300)      # 5 分钟粒度，避免反复扫
+        cache = getattr(self, "_join_lookup_cache", None)
+        if cache is None:
+            cache = self._join_lookup_cache = {}
+        if cache_key in cache:
+            return cache[cache_key]
+
+        from .models import JOIN
+        from .parser import normalize, parse_system_message
+
+        table = "Msg_" + hashlib.md5(room_id.encode()).hexdigest()
+        msg_dir = self.db_dir / "message"
+        found: Optional[dict] = None
+        for p in sorted(msg_dir.glob("message_*.db")):
+            if self._msg_db_rel(p) is None:
+                continue
+            conn = self._msg_conn(p)
+            if conn is None:
+                continue
+            try:
+                rows = conn.execute(
+                    f'SELECT create_time, message_content, WCDB_CT_message_content '
+                    f'FROM "{table}" WHERE local_type=10000 AND create_time >= ? '
+                    f'ORDER BY create_time DESC LIMIT 80', (cut,)).fetchall()
+            except Exception:
+                rows = []
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            for ctime, content, ctype in rows:
+                try:
+                    text = (_decode_msg_content(content, int(ctype or 0))
+                            if content else "")
+                except Exception:
+                    text = ""
+                # 注意：「加入了群聊」不包含子串「加入群聊」（多了个「了」），
+                # 两种写法都要查，否则模板消息全部漏掉（实测踩过）。
+                if not text or ("加入群聊" not in text and "加入了群聊" not in text):
+                    continue
+                if name not in text:
+                    continue
+                ev = parse_system_message(text)
+                if ev is None or ev.action != JOIN:
+                    continue
+                # 名字要对得上（系统消息里可能是群昵称/昵称，允许归一化后比较）
+                if normalize(ev.name) != normalize(name) and ev.name != name:
+                    continue
+                found = {
+                    "ts": float(ctime) if ctime else time.time(),
+                    "operator": ev.operator or "",
+                }
+                break
+            if found:
+                break
+
+        if len(cache) > 2000:                        # 简单容量控制
+            cache.clear()
+        cache[cache_key] = found
+        return found
+
     def _backfill_recent(self, watermarks: dict[tuple, int]) -> None:
         """启动时补报最近一段时间内的系统消息（撤回 / 成员变动）。
 
