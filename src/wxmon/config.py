@@ -62,11 +62,19 @@ class StorageConfig:
 
 
 @dataclass
+class AppPrefs:
+    """与业务无关的本机偏好（yaml 里的 prefs 段）。"""
+    # 开机自启：Windows 下写 HKCU\...\Run 注册表项
+    autostart: bool = False
+
+
+@dataclass
 class AppConfig:
     wcf: WcfConfig = field(default_factory=WcfConfig)
     monitor: MonitorConfig = field(default_factory=MonitorConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
+    prefs: AppPrefs = field(default_factory=AppPrefs)
     base_dir: Path = field(default_factory=Path.cwd)
     config_path: Optional[Path] = None
 
@@ -142,6 +150,7 @@ def load_config(path: str | os.PathLike) -> AppConfig:
     cfg.monitor = _build(MonitorConfig, raw.get("monitor"))
     cfg.notify = _build(NotifyConfig, raw.get("notify"))
     cfg.storage = _build(StorageConfig, raw.get("storage"))
+    cfg.prefs = _build(AppPrefs, raw.get("prefs"))
 
     # 环境变量覆盖，方便不写明文到 yaml
     if os.getenv("WCF_HOST"):
@@ -191,6 +200,9 @@ def save_config_file(cfg: AppConfig) -> Path:
             "timeout": cfg.notify.timeout,
         },
         "storage": {"db": cfg.storage.db},
+        "prefs": {
+            "autostart": bool(getattr(cfg.prefs, "autostart", False)),
+        },
     }
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("w", encoding="utf-8") as f:

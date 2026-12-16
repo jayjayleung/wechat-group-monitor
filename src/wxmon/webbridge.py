@@ -390,6 +390,28 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
         # 请求头无法设置状态码，错误信息放 body 的 detail 字段（前端 api() 已兼容）
         self._reply(job, _json_bytes(obj), "application/json")
 
+    def _api_autostart(self, cfg, want: str):
+        """开机自启：GET=只查，?on=0/1 切换。配置写 yaml，注册表是事实来源。"""
+        from .autostart import get_autostart, set_autostart
+        from .config import save_config_file
+
+        cur = get_autostart()
+        if want == "":
+            return 200, {"enabled": cur}, "application/json"
+
+        enable = want not in ("0", "false", "False", "off")
+        ok, msg = set_autostart(enable)
+        if ok:
+            try:
+                if cfg is not None:
+                    cfg.prefs.autostart = enable
+                    save_config_file(cfg)
+            except Exception:
+                pass
+            cur = get_autostart()
+            return 200, {"ok": True, "enabled": cur, "msg": msg}, "application/json"
+        return 200, {"ok": False, "enabled": cur, "error": msg}, "application/json"
+
     def requestStarted(self, job):
         url = job.requestUrl()
         path = url.path()
@@ -663,6 +685,12 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
             s["wx"] = wx_profile
             s["recall_monitoring"] = bool(getattr(
                 getattr(cfg, "monitor", None), "recall_monitoring", False))
+            try:
+                from .autostart import get_autostart
+                s["autostart"] = get_autostart()
+            except Exception:
+                s["autostart"] = bool(getattr(getattr(cfg, "prefs", None),
+                                               "autostart", False)) if cfg else False
             return 200, s, "application/json"
 
         if path == "/api/reconnect":
@@ -720,6 +748,9 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
         if path == "/api/refresh":
             n = mon.refresh_now() if mon is not None else 0
             return 200, {"ok": True, "new_events": n}, "application/json"
+
+        if path == "/api/autostart":
+            return self._api_autostart(cfg, qp("on"))
 
         if path == "/api/recall":
             # 撤回监听开关：读 cfg（Monitor 每条消息实时读，无需重启），写回 yaml

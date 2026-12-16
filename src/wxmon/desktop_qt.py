@@ -275,6 +275,12 @@ class MainWindow(QMainWindow):
         act_show.triggered.connect(self.show_normal)
         menu.addAction(act_show)
         menu.addSeparator()
+
+        # 开机自启（托盘直接可切，和设置页同一个开关/同一个注册表项）
+        self.act_autostart = QAction("开机自启：关", self, checkable=True, checked=False)
+        self.act_autostart.toggled.connect(self._on_tray_autostart)
+        menu.addAction(self.act_autostart)
+
         self.act_notify = QAction("外部告警：开", self, checkable=True, checked=True)
         self.act_notify.toggled.connect(self.js_toggle_notify)
         menu.addAction(self.act_notify)
@@ -283,9 +289,43 @@ class MainWindow(QMainWindow):
         act_quit.triggered.connect(self.quit_app)
         menu.addAction(act_quit)
 
+        self._refresh_tray_autostart()
+
+
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
         self.tray.show()
+
+    def _refresh_tray_autostart(self):
+        """按注册表实际状态刷新托盘里的勾选（不信 yaml）。"""
+        try:
+            from .autostart import get_autostart
+            on = get_autostart()
+        except Exception:
+            on = False
+        if getattr(self, "act_autostart", None) is not None:
+            self.act_autostart.blockSignals(True)
+            self.act_autostart.setChecked(on)
+            self.act_autostart.setText("开机自启：" + ("开" if on else "关"))
+            self.act_autostart.blockSignals(False)
+
+    def _on_tray_autostart(self, checked):
+        from .autostart import set_autostart
+        ok, msg = set_autostart(bool(checked))
+        if ok:
+            try:
+                cfg = getattr(self, "cfg", None)
+                if cfg is not None:
+                    cfg.prefs.autostart = bool(checked)
+                    from .config import save_config_file
+                    save_config_file(cfg)
+            except Exception:
+                pass
+        else:
+            self.tray.showMessage(APP_DISPLAY_NAME, msg,
+                                  QSystemTrayIcon.Warning, 4000)
+        # 以注册表实际状态为准刷新（设置页里改完后也会重新读到）
+        self._refresh_tray_autostart()
 
     def _tray_activated(self, reason):
         if reason == QSystemTrayIcon.DoubleClick:
@@ -463,6 +503,13 @@ def run_qt(cfg: AppConfig, demo: bool = False) -> int:
         # 已有实例在跑，已通知它前置窗口，本进程直接退出
         print(f"{APP_DISPLAY_NAME} 已在运行，已切换到已有窗口。", flush=True)
         return 0
+
+    # 配置里开了开机自启、但注册表项被手动删掉时补齐（只保证“开”的一致）
+    try:
+        from .autostart import repair_autostart_if_enabled
+        repair_autostart_if_enabled(cfg)
+    except Exception:
+        pass
 
     store = None
     monitor = None

@@ -95,3 +95,27 @@ def test_reopen_is_idempotent(tmp_path):
     db = tmp_path / "again.db"
     for _ in range(3):
         Store(db).close()
+
+
+def test_config_roundtrips_autostart_pref(tmp_path):
+    """prefs.autostart 应能经 save/load_config 往返（默认关闭）。"""
+    from wxmon.config import (
+        AppConfig, MonitorConfig, NotifyConfig, StorageConfig,
+        load_config, save_config_file,
+    )
+
+    p = tmp_path / "config.yaml"
+    cfg = AppConfig(
+        monitor=MonitorConfig(poll_interval=0),
+        notify=NotifyConfig(channels=[], retries=0),
+        storage=StorageConfig(db=str(tmp_path / "x.db")),
+        base_dir=tmp_path, config_path=p,
+    )
+    assert cfg.prefs.autostart is False
+    cfg.prefs.autostart = True
+    save_config_file(cfg)
+
+    back = load_config(p)
+    assert back.prefs.autostart is True
+    # 其他字段别被误改
+    assert back.monitor.poll_interval == 0

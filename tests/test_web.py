@@ -163,6 +163,25 @@ def test_events_expose_ts_exact(client):
     assert all("ts_exact" in e for e in ev)
 
 
+def test_autostart_status(client):
+    """开机自启状态：只查不写，应该是 bool。"""
+    d = client.get("/api/autostart").json()
+    assert isinstance(d["enabled"], bool)
+
+
+def test_autostart_toggle_demo_does_not_touch_registry(client):
+    """demo 下切换自启不能真的写注册表，只回显前端想要的状态。"""
+    from wxmon.autostart import get_autostart
+
+    before = get_autostart()
+    r1 = client.get("/api/autostart?on=1").json()
+    assert r1["ok"] is True and r1["enabled"] is True
+    r0 = client.get("/api/autostart?on=0").json()
+    assert r0["ok"] is True and r0["enabled"] is False
+    assert get_autostart() == before      # 演示切换没有污染真实注册表
+
+
+
 def test_reconnect_real(monkeypatch, tmp_path):
     """非 demo 的重连：清缓存 → 重连 → 重启消息流，全链路。"""
     from wxmon.web.app import create_app

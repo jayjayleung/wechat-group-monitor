@@ -133,6 +133,12 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
         s["config_path"] = str(cfg.config_path) if cfg.config_path else None
         s["db_path"] = str(cfg.db_path)
         s["server_time"] = time.time()
+        # 自启状态直读注册表：用户在系统里手动删掉也立刻反映，不看 yaml
+        try:
+            from wxmon.autostart import get_autostart
+            s["autostart"] = get_autostart()
+        except Exception:
+            s["autostart"] = getattr(cfg.prefs, "autostart", False)
         return s
 
     # ---------------- 群 ----------------
@@ -399,6 +405,28 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
         body = await request.json()
         mon.set_notify(bool(body.get("enabled", True)))
         return {"ok": True, "enabled": mon.status()["notify_enabled"]}
+
+    @app.get("/api/autostart")
+    def api_autostart(on: Optional[str] = Query(None)):
+        """开机自启：无参=只查状态，?on=0/1 切换（与桌面桥接同契约）。"""
+        from wxmon.autostart import get_autostart, set_autostart
+        cur = get_autostart()
+        if on is None:
+            return {"enabled": cur}
+        enable = on not in ("0", "false", "False", "off")
+        if demo:
+            return {"ok": True, "enabled": enable, "demo": True}
+        ok, msg = set_autostart(enable)
+        if ok:
+            try:
+                cfg.prefs.autostart = enable
+                from wxmon.config import save_config_file
+                save_config_file(cfg)
+            except Exception:
+                pass
+            return {"ok": True, "enabled": get_autostart(), "msg": msg}
+        return {"ok": False, "enabled": cur, "error": msg}
+
 
     @app.post("/api/test-notify")
     def api_test_notify():

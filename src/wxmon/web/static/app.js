@@ -1551,6 +1551,7 @@
       const br = $('btnRecall');
       br.className = 'switch' + (state.recallMonitoring ? ' on' : '');
       br.setAttribute('aria-checked', String(state.recallMonitoring));
+      state.autostart = !!s.autostart;
 
       // 底部状态栏：运行时长 + 最近同步
       const sbDot = $('sbDot');
@@ -3000,6 +3001,12 @@ function renderSettingsPage() {
                 role="switch" aria-checked="${state.recallMonitoring}" aria-label="撤回消息监控"><i></i></button>
       </div>
       <div class="st-row">
+        <div><div class="st-name">开机自启</div>
+          <div class="st-desc">登录 Windows 时自动在后台运行监听（写入当前用户 Run）</div></div>
+        <button class="switch ${state.autostart ? 'on' : ''}" id="stAutostart"
+                role="switch" aria-checked="${!!state.autostart}" aria-label="开机自启"><i></i></button>
+      </div>
+      <div class="st-row">
         <div><div class="st-name">轮询间隔</div>
           <div class="st-desc">手动刷新之外的自动比对周期（配置文件项，只读）</div></div>
         <span class="st-val num">${s.poll_interval || '—'} 秒</span>
@@ -3058,6 +3065,22 @@ function renderSettingsPage() {
   if (st('stNotify')) st('stNotify').onclick = () => {
     document.getElementById('btnNotify').click();
     setTimeout(renderSettingsPage, 400);
+  };
+  if (st('stAutostart')) st('stAutostart').onclick = async () => {
+    const btn = st('stAutostart');
+    const next = !state.autostart;
+    btn.disabled = true;
+    try {
+      const r = await api('/api/autostart?on=' + (next ? '1' : '0'));
+      state.autostart = !!r.enabled;
+      toast(r.msg || (r.enabled ? '已开启开机自启' : '已关闭开机自启'),
+            r.ok ? 'ok' : 'err');
+    } catch (e) {
+      toast('自启设置失败：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+      renderSettingsPage();
+    }
   };
   if (st('stRecall')) st('stRecall').onclick = () => {
     document.getElementById('btnRecall').click();
