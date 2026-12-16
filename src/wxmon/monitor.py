@@ -58,7 +58,14 @@ class Monitor:
             self.wx.connect()
 
         if not self.wx.is_login():
-            raise RuntimeError("微信未登录，请先在客户端扫码登录后再启动监控")
+            # 微信未登录时不要直接抛异常退出：
+            #   1. 用户可能先打开软件再登录微信，等一等就好；
+            #   2. 抛 RuntimeError 在桌面端会被吞成「直接退出」，
+            #      用户连界面都看不到，不知道发生了什么。
+            # 处理：打个黄字警告，继续走 UI，状态接口会显示「未连接」，
+            # 轮询/事件流也会跳过实际数据拉取（get_members 会返回空）。
+            log.warning("微信未登录（进程未运行或长时间未写库）。"
+                        "界面将显示未连接；登录微信后会自动恢复。")
 
         configured_rooms = list(getattr(self.cfg.monitor, "rooms", []) or [])
         if configured_rooms:

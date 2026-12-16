@@ -194,36 +194,55 @@ def _wxid_from_dir(raw: str) -> str:
 
 _PROFILE_CACHE: dict = {"at": 0.0, "data": None}
 _PROFILE_TTL = 60.0          # 微信版本/进程信息不需要秒级刷新
+_PROFILE_OFFLINE_TTL = 3.0   # 离线态缓存更短：登录后要尽快反映出来
 
 
 def wx_profile(force: bool = False) -> dict:
-    """当前微信 4.x 的身份信息：wxid、客户端版本号、进程信息。
+    """当前微信 4.x 的身份信息：wxid、昵称、版本号、进程信息。
 
     注意：读 PE 版本头 + 枚举进程约 130ms，而 /api/status 会频繁调用，
     在 QtWebEngine 里这是主线程，必须缓存，否则界面周期性卡顿。
+
+    离线时必须把 wxid / 版本清空：这些值来自「账号目录名」和「PE 文件」，
+    微信退出后依然能读到，于是界面会一直显示着账号，像是还连着。
+    只有 pid 是 0 表示没进程 —— 用户根本不会注意到这个差别。
     """
     now = time.time()
-    if not force and _PROFILE_CACHE["data"] is not None \
-            and now - _PROFILE_CACHE["at"] < _PROFILE_TTL:
-        return dict(_PROFILE_CACHE["data"])
+    online = bool(list_weixin_processes())
 
-    procs = list_weixin_processes()
-    pid = procs[0].pid if procs else 0
-    exe = ""
-    if procs:
-        main = find_main_weixin_pid()
-        exe = main.path if main else ""
+    cached = _PROFILE_CACHE["data"]
+    if not force and cached is not None:
+        ttl = _PROFILE_TTL if online else _PROFILE_OFFLINE_TTL
+        # 在线态变了立刻失效，别让「刚退出」还显示已连接
+        if (now - _PROFILE_CACHE["at"] < ttl
+                and bool(cached.get("online")) == online):
+            return dict(cached)
+
+    if not online:
+        data = {
+            "wxid": "",
+            "nickname": "",
+            "version": "",
+            "pid": 0,
+            "mode": "v4",
+            "online": False,
+        }
+        _PROFILE_CACHE["data"] = data
+        _PROFILE_CACHE["at"] = now
+        return dict(data)
+
+    main = find_main_weixin_pid()
+    exe = main.path if main else ""
     db_root = find_db_root()
-    wxid = ""
-    if db_root:
-        wxid = _wxid_from_dir(db_root.parent.name)
+    wxid = _wxid_from_dir(db_root.parent.name) if db_root else ""
     version = _wx_version_from_pe(exe) if exe else ""
     data = {
         "wxid": wxid,
         "nickname": "",
         "version": version or "4.x",
-        "pid": pid,
+        "pid": main.pid if main else 0,
         "mode": "v4",
+        "online": True,
     }
     _PROFILE_CACHE["data"] = data
     _PROFILE_CACHE["at"] = now
@@ -395,9 +414,16 @@ class WxClientV4:
             return me or "tmessage", True
         return name, False
 
-    def wx_profile(self) -> dict:
-        """4.x 模式身份：wxid + 昵称 + 客户端版本号。"""
-        base = wx_profile()
+    def wx_profile(self, force: bool = False) -> dict:
+        """4.x 模式身份：wxid + 昵称 + 客户端版本号。
+
+        离线时必须原样返回空身份：_self_identity() 是从「账号目录名」
+        反推 wxid 的，微信退出后目录还在，补回去就会让界面继续显示
+        账号信息，用户看不出已经断开了。
+        """
+        base = wx_profile(force=force) if force else wx_profile()
+        if not base.get("online"):
+            return base
         try:
             wxid, nickname = self._self_identity()
             if wxid:
@@ -443,7 +469,37 @@ class WxClientV4:
         log.info("contact.db 已打开，群 %s 个", n)
 
     def is_login(self) -> bool:
-        """能读到 contact.db 就视为可用（打包环境下进程探测不可靠）。"""
+        """是否真的登录中（进程在线 + 数据库新鲜）。
+
+        历史 bug：早期只判断「能读到 contact.db」，但微信退出后
+        数据库文件还在、SQLCipher 连接也还开着，于是永远显示已连接，
+        实际数据已经 5 小时没更新了，用户却看不出来。
+
+        三层判定，任一层失败即离线：
+          1. Weixin.exe 进程必须存在（list_weixin_processes 实测可靠）
+          2. contact.db 在最近 30 分钟内被写过（文件 mtime）
+          3. 能查到 chat_room（保持原有可读性检查）
+        """
+        # 1) 进程检查（最权威）
+        try:
+            if not list_weixin_processes():
+                return False
+        except Exception:
+            # 探测本身失败时不据此判离线，走下面的文件时间兜底
+            pass
+
+        # 2) 数据库新鲜度：退出登录后文件不再被写入
+        try:
+            if self.db_dir is not None:
+                cdb = self.db_dir / "contact" / "contact.db"
+                if cdb.is_file():
+                    import time as _t
+                    if _t.time() - cdb.stat().st_mtime > 30 * 60:
+                        return False
+        except Exception:
+            pass
+
+        # 3) 可读性（连接是否真的通）
         if self.contact_db is None:
             return False
         try:

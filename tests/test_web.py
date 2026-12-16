@@ -131,6 +131,86 @@ def test_health(client):
     assert "subscribers" in data
 
 
+def test_reconnect_demo(client):
+    """demo 模式的重连接口：直接返回成功，不碰真实客户端。"""
+    r = client.get("/api/reconnect")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["ok"] is True
+    assert d["demo"] is True
+    assert d["now_login"] is True
+
+
+def test_reconnect_real(monkeypatch, tmp_path):
+    """非 demo 的重连：清缓存 → 重连 → 重启消息流，全链路。"""
+    from wxmon.web.app import create_app
+
+    cfg = AppConfig(
+        monitor=MonitorConfig(rooms=[], poll_interval=0, settle_delay=0,
+                              dedup_window=60, only_exit=False),
+        notify=NotifyConfig(channels=[], retries=0),
+        storage=StorageConfig(db=str(tmp_path / "web-real.db")),
+        base_dir=tmp_path,
+    )
+
+    calls = []
+
+    class FakeWx:
+        login_state = False
+
+        def cleanup(self):
+            calls.append("cleanup")
+
+        def is_login(self):
+            return self.login_state
+
+        def connect(self, retries=1):
+            calls.append(f"connect({retries})")
+            self.login_state = True     # 重连成功后登录
+
+        def stop_msg_stream(self):
+            calls.append("stop_stream")
+
+        def start_msg_stream(self, rooms=None):
+            calls.append(f"start_stream({len(rooms)})")
+
+    app = create_app(cfg, demo=False)
+    # 让 Monitor 使用我们的假客户端，不碰真实的 wcferry
+    from wxmon.web import app as _wapp
+    _orig = _wapp.create_app
+    def _patched(c, demo=False):
+        a = _orig(c, demo=demo)
+        mon = a.state.monitor
+        fake = FakeWx()
+        mon.wx = fake
+        fake.login_state = False
+        a.state._fake = fake
+        return a
+    monkeypatch.setattr(_wapp, "create_app", _patched)
+
+    # 补齐 Monitor 启动所需方法（list_rooms 返回 dict 保持 rooms 结构一致）
+    _app = _patched(cfg, demo=False)
+    fake = _app.state._fake
+    fake.login_state = False
+    calls = []
+    fake.match_rooms = lambda names: {n: n for n in names}
+    fake.list_rooms = lambda: {}           # dict，与 self.rooms 类型一致
+    fake.get_members = lambda r: []
+    fake.poll_interval = 0
+
+    with TestClient(_app) as c:
+        r = c.get("/api/reconnect")
+        assert r.status_code == 200
+        d = r.json()
+        assert d["ok"] is True
+        assert d["was_login"] is False   # 重连前未登录
+        assert d["now_login"] is True     # 重连后已登录
+    # 核心链路：cleanup → connect → stop_stream → start_stream
+    for c_ in ("cleanup", "connect(2)", "stop_stream"):
+        assert c_ in calls, f"{c_} 未出现在 {calls}"
+    assert "start_stream(0)" in calls      # 无 rooms 时传 0 个
+
+
 def test_hub_broadcast():
     """SSE 中枢：跨线程发布要能送达所有订阅者。"""
     import asyncio

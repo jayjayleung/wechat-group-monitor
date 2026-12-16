@@ -124,6 +124,24 @@ input, select { font-family: inherit; }
 .pill.off { background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .1); color: var(--text-3); }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pill .pulse-ico { width: 13px; height: 13px; }
+
+/* 连接状态旁的重连按钮：微信退出再登录后不会自动恢复，需要手动触发 */
+.pill-act {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin: -2px -4px -2px 1px;
+  border: none; border-radius: 50%; background: transparent;
+  color: currentColor; opacity: .62; cursor: pointer;
+  transition: opacity .15s, background .15s, transform .3s;
+}
+.pill-act svg { width: 12px; height: 12px; }
+.pill-act:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
+.pill-act:active { transform: scale(.9); }
+.pill-act[disabled] { opacity: .3; cursor: default; }
+.pill-act[disabled] svg { animation: none; }
+/* 重连中：图标转起来 */
+.pill-act.busy { opacity: 1; }
+.pill-act.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .tb-sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .12); }
 
 /* 顶部只剩信息展示；铃铛/齿轮/窗口按钮已移除（入口在左侧导航 + 系统标题栏） */
@@ -879,6 +897,7 @@ button:disabled, .is-disabled {
 }
 .toast.ok { border-color: rgba(34,197,94,.45); color: var(--green-lt); }
 .toast.err { border-color: rgba(239,68,68,.45); color: var(--red-lt); }
+.toast.info { border-color: rgba(96,165,250,.45); color: #93c5fd; }
 @keyframes toastin { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
 
 /* ══════════ 骨架屏 ══════════ */

@@ -340,6 +340,53 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
         n = mon.refresh_now()
         return {"ok": True, "new_events": n}
 
+    @app.get("/api/reconnect")
+    def api_reconnect():
+        """手动重连微信：微信退出后重登不会自动恢复，清缓存并重建连接。
+
+        demo 模式返回固定成功值；非 demo 模式下走 wx_client 的
+        cleanup → connect → 重启消息流。
+        """
+        out = {"ok": False, "was_login": None, "now_login": None}
+        if demo:
+            return {"ok": True, "was_login": True, "now_login": True, "demo": True}
+        try:
+            wx = mon.wx
+            if wx is not None and hasattr(wx, "cleanup"):
+                try:
+                    wx.cleanup()
+                except Exception:
+                    pass
+            try:
+                from wxmon import wxclient_v4
+                wxclient_v4._PROFILE_CACHE["data"] = None
+                wxclient_v4._PROFILE_CACHE["at"] = 0.0
+            except Exception:
+                pass
+            if wx is not None and hasattr(wx, "is_login"):
+                out["was_login"] = bool(wx.is_login())
+            if wx is not None and hasattr(wx, "connect"):
+                try:
+                    wx.connect(retries=2)
+                except Exception as e:
+                    log.warning("重连微信失败: %s", e)
+                    raise
+            if wx is not None and hasattr(wx, "is_login"):
+                out["now_login"] = bool(wx.is_login())
+            if wx is not None and out.get("now_login") is True:
+                try:
+                    if hasattr(wx, "stop_msg_stream"):
+                        wx.stop_msg_stream()
+                    if hasattr(wx, "start_msg_stream"):
+                        wx.start_msg_stream(list(mon.rooms.keys()))
+                except Exception:
+                    pass
+            out["ok"] = bool(out.get("now_login"))
+        except Exception as e:
+            log.warning("reconnect 失败: %s", e)
+            out["error"] = str(e)
+        return out
+
     @app.post("/api/notify")
     async def api_notify(request: Request):
         body = await request.json()

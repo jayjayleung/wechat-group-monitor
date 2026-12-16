@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import sys
 import threading
@@ -22,6 +23,8 @@ from PySide6.QtWebEngineCore import (
 )
 
 SCHEME = b"wxmon"
+log = logging.getLogger("wxmon.bridge")
+
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -652,6 +655,58 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
             s["recall_monitoring"] = bool(getattr(
                 getattr(cfg, "monitor", None), "recall_monitoring", False))
             return 200, s, "application/json"
+
+        if path == "/api/reconnect":
+            # 手动重连微信：微信退出后再登录，应用不会自动重连（缓存的
+            # db_dir / contact 连接 / key 都已过期），必须清缓存重新打开。
+            #
+            # 实测路径：WeChat 关闭 → is_login() 变 False → 用户重登 →
+            #   进程回来了，但 _self_identity 缓存、数据库连接还指旧文件。
+            #   正确做法是重新 _reset，然后跑一次完整初始化。
+            #
+            # 这比「重开应用」对体验更好：不用关窗口、不用重新加载页面。
+            out = {"ok": False, "was_login": None, "now_login": None}
+            try:
+                if client is not None and hasattr(client, "cleanup"):
+                    try:
+                        client.cleanup()
+                    except Exception:
+                        pass
+                # 清掉缓存的身份信息，让 wx_profile 强制重查
+                try:
+                    from . import wxclient_v4
+                    wxclient_v4._PROFILE_CACHE["data"] = None
+                    wxclient_v4._PROFILE_CACHE["at"] = 0.0
+                except Exception:
+                    pass
+
+                if mon is not None and mon.wx is not None:
+                    out["was_login"] = bool(mon.wx.is_login())
+                    # 重新建立连接：重新扫数据目录、重新解 key
+                    try:
+                        mon.wx.connect(retries=2)
+                    except Exception as e:
+                        log.warning("重连微信失败: %s", e)
+                        raise
+                    out["now_login"] = bool(mon.wx.is_login())
+
+                    # 消息流也要重启（旧的目标表绑定可能还指着老库）
+                    try:
+                        if hasattr(mon.wx, "stop_msg_stream"):
+                            mon.wx.stop_msg_stream()
+                        if out["now_login"]:
+                            mon.wx.start_msg_stream(list(mon.rooms.keys()))
+                    except Exception as e:
+                        log.warning("消息流重启失败: %s", e)
+
+                    out["ok"] = out["now_login"]
+                else:
+                    # 还没有 monitor（比如刚启动就点了重连）
+                    out["ok"] = False
+            except Exception as e:
+                log.warning("/api/reconnect 异常: %s", e)
+                out["error"] = str(e)
+            return 200, out, "application/json"
 
         if path == "/api/refresh":
             n = mon.refresh_now() if mon is not None else 0

@@ -76,6 +76,12 @@ class Region:
     protect: int
 
 
+# 进程枚举缓存：全量扫描在 UI 主线程上有可见开销，
+# 而 /api/status 每 5 秒轮询一次。
+_PROC_CACHE: list | None = None
+_PROC_CACHE_AT: float = 0.0
+
+
 def is_admin() -> bool:
     if not IS_WINDOWS:
         return False
@@ -85,12 +91,30 @@ def is_admin() -> bool:
         return False
 
 
-def list_weixin_processes() -> list[ProcessInfo]:
+def list_weixin_processes(force: bool = False) -> list[ProcessInfo]:
     """List Weixin.exe processes via tasklist, newest/largest first.
 
     用 ctypes EnumProcesses 而不是 tasklist —— 中文系统下 tasklist 的
     输出走 mbcs 编码，"Weixin.exe" 在 CSV 里可能因编码错乱而漏行。
+
+    结果缓存 2 秒：/api/status 每 5 秒被前端轮询一次，而全量枚举进程
+    在 QtWebEngine 主线程上会顶出可见卡顿。2 秒足够让「微信刚退出」
+    在下一轮就反映出来，又不会每次都真扫。force=True 绕过缓存
+    （手动「重新连接」按钮用）。
     """
+    global _PROC_CACHE_AT, _PROC_CACHE
+    now = time.time()
+    if not force and _PROC_CACHE is not None and now - _PROC_CACHE_AT < 2.0:
+        return list(_PROC_CACHE)
+
+    result = _list_weixin_processes_uncached()
+    _PROC_CACHE = list(result)
+    _PROC_CACHE_AT = now
+    return result
+
+
+def _list_weixin_processes_uncached() -> list[ProcessInfo]:
+    """真正的进程枚举（无缓存）。"""
     if not IS_WINDOWS:
         return []
     processes: list[ProcessInfo] = []

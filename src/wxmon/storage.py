@@ -47,10 +47,6 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS idx_events_room ON events(room_id, ts);
 CREATE INDEX IF NOT EXISTS idx_events_dedup ON events(room_id, wxid, action, ts);
--- 同一条源消息只记一次事件。回溯补报会反复读到同一批老消息，
--- 只靠时间窗口去抖（dedup_window）拦不住：窗口一过就会重复插入。
-CREATE UNIQUE INDEX IF NOT EXISTS idx_events_msg
-    ON events(msg_id) WHERE msg_id IS NOT NULL AND msg_id <> '';
 
 -- 成员档案缓存：微信号 / 头像 md5 / 性别（微信本地库只对好友缓存，其余缺失）
 CREATE TABLE IF NOT EXISTS profiles (
@@ -102,6 +98,18 @@ class Store:
                 if "msg_id" not in ecols:
                     self._conn.execute("ALTER TABLE events ADD COLUMN msg_id TEXT")
                     log.info("events 表已补 msg_id 列（用于跨重启去重）")
+            except Exception:
+                pass
+            # 同一条源消息只记一次事件。回溯补报会反复读到同一批老消息，
+            # 只靠时间窗口去抖（dedup_window）拦不住：窗口一过就会重复插入。
+            #
+            # 必须在补列之后建：旧库（1.0.x 之前）的 events 表没有 msg_id，
+            # 把它放在 SCHEMA 里会让 executescript 在 CREATE INDEX 处直接抛
+            # "no such column: msg_id"，补列代码根本轮不到执行，启动即失败。
+            try:
+                self._conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_events_msg "
+                    "ON events(msg_id) WHERE msg_id IS NOT NULL AND msg_id <> ''")
             except Exception:
                 pass
             self._conn.commit()

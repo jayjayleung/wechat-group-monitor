@@ -1913,6 +1913,33 @@
   }
 
   function bind() {
+    // 微信断开/重连（在连接状态 pill 里的那个旋转图标）
+    const wxRe = $('wxReconnect');
+    if (wxRe) {
+      wxRe.onclick = async () => {
+        if (wxRe.disabled) return;
+        const wasOn = !state.status || !!state.status.login;
+        wxRe.disabled = true;
+        wxRe.classList.add('busy');
+        toast(wasOn ? '正在断开并重连微信…' : '正在重连微信…', 'info');
+        try {
+          const r = await api('/api/reconnect', { method: 'GET' });
+          await sleep(400);
+          await loadStatus(true);
+          if (r && r.ok) {
+            toast('已重新连接微信', 'ok');
+          } else {
+            toast((r && r.error) || '重连失败，微信可能仍未登录', 'err');
+          }
+        } catch (e) {
+          toast('重连失败：' + e.message, 'err');
+        } finally {
+          wxRe.classList.remove('busy');
+          wxRe.disabled = false;
+        }
+      };
+    }
+
     $('tabs').onclick = (e) => {
       const btn = e.target.closest('.tab');
       if (!btn) return;
