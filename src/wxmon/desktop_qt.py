@@ -163,6 +163,17 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.view)
 
         self.profile = QWebEngineProfile("wxmon-qt", self)
+        # 缓存路径显式钉到 _ensure_data_dir 建好的目录（避开默认目录的权限坑）
+        try:
+            import os as _os
+            from pathlib import Path as _P
+            _base = _P(_os.environ.get("LOCALAPPDATA") or _P.home()) / "wxmon-qt"
+            if (_base / "cache").is_dir():
+                self.profile.setCachePath(str(_base / "cache" / "wxmon-qt"))
+            if (_base / "data").is_dir():
+                self.profile.setPersistentStoragePath(str(_base / "data" / "wxmon-qt"))
+        except Exception:
+            pass
         self.handler = webbridge.WxmonSchemeHandler(self._ctx, static_dir(), self)
         self.profile.installUrlSchemeHandler(webbridge.SCHEME, self.handler)
         self.handler.set_quit_hook(self.quit_app)   # 页面「退出」→ 整体退出（不弹托盘气泡）
@@ -184,9 +195,32 @@ class MainWindow(QMainWindow):
         # nosse=1：禁用 SSE 长连接（改用 5 秒轮询 + 事件推送），URL 参数决定
         self.view.load(QUrl("wxmon://app/index.html?nosse=1"))
         self.page.loadFinished.connect(self._on_load_finished)
+        # 加载兜底：正常情况下页面应在数秒内 loadFinished。
+        # 超时多半是 QtWebEngine 渲染进程没起来（沙箱/缓存问题），
+        # 给用户一个可读的诊断而不是一片白。
+        self._load_ok = False
+        QTimer.singleShot(12000, self._check_loaded)
+
+    def _check_loaded(self):
+        if self._load_ok:
+            return
+        print("[wxmon] 页面 12 秒未打开，可能渲染进程启动失败（白屏原因之一：缓存目录权限/沙箱）。", flush=True)
+        try:
+            self.page.runJavaScript(
+                "document && document.body && (document.body.innerHTML = "
+                "'<div style=\"font-family:system-ui;padding:32px;color:#333\">"
+                "页面加载超时，可能是渲染进程或缓存目录权限的问题。\\n\\n"
+                "请删除目录后重试：%APPDATA%\\\\python\\\\QtWebEngine\\\\wxmon-qt "
+                "和 %LOCALAPPDATA%\\\\python\\\\cache\\\\QtWebEngine\\\\wxmon-qt\\n\\n"
+                "或确认杀毒软件未拦截 QtWebEngineProcess.exe。</div>', "
+                "void 0)")
+        except Exception:
+            pass
 
     def _on_load_finished(self, ok: bool):
         """页面加载完成：注入样式覆盖（消除软件渲染下的闪屏）。"""
+        self._load_ok = True
+        print(f"[wxmon] 页面加载完成 ok={ok}", flush=True)
         if ok:
             self.page.runJavaScript(INJECT_CSS)
 
@@ -484,7 +518,53 @@ class SingleInstance:
 
 # ---------------- 入口 ----------------
 
+def _patch_qtwebengine():
+    """让 QWebEngine 在受限环境下也能起来（白屏修复）。
+
+   症状：窗口能开、监控线程正常，但页面全白；stderr 里反复出现
+     `Unable to move the cache: 拒绝访问 (0x5)` / `Gpu Cache Creation failed`
+     —— 渲染进程起不来，WebView 只剩空白。
+
+   三个措施（都在 QApplication 之前设置，Chromium 启动时只读一次）：
+     1. 关 Chromium 沙箱：本应用是本地监控桌面端，不靠浏览器沙箱隔离，
+        而在受限令牌/杀软拦截下沙箱会让渲染子进程直接起不来；
+     2. 关 GPU / 着色器磁盘缓存：软件渲染足够，且能绕开缓存目录被占用；
+     3. 兜底给一个明确可写的用户数据目录（见 _ensure_data_dir）。
+    """
+    import os
+
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    for f in ("--no-sandbox", "--disable-gpu", "--disable-gpu-shader-disk-cache",
+              "--disable-software-rasterizer", "--disable-dev-shm-usage"):
+        if f not in flags:
+            flags = (flags + " " + f).strip()
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = flags
+
+
+def _ensure_data_dir() -> None:
+    """把 QWebEngine 的缓存/用户数据指到确定可写的位置。
+
+    默认位置是 %APPDATA%\\python\\QtWebEngine\\<name>，由进程身份决定；
+    受限令牌或杀软可能让它变成「拒绝访问」，然后就是白屏。
+    这里显式创建并写入自己的目录，权限随应用目录走。
+    """
+    import os
+    from pathlib import Path
+
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "wxmon-qt"
+    for sub in ("cache", "data"):
+        try:
+            (base / sub).mkdir(parents=True, exist_ok=True)
+        except Exception:
+            return
+    os.environ.setdefault("QTWEBENGINE_CACHE_PATH", str(base / "cache"))
+    os.environ.setdefault("QTWEBENGINE_DATA_PATH", str(base / "data"))
+
+
 def run_qt(cfg: AppConfig, demo: bool = False) -> int:
+    _patch_qtwebengine()
+    _ensure_data_dir()
     # AppUserModelID 必须在建窗前设置（任务栏图标归属）
     set_app_user_model_id()
     # scheme 必须在 QApplication 之前注册

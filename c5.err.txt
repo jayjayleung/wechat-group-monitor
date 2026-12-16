@@ -1,0 +1,9 @@
+[23020:36028:1216/133950.194:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23020:18404:1216/133950.194:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23020:41752:1216/133950.194:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23020:37036:1216/133950.225:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/disk_cache.cc:236] Unable to create cache
+[23020:37036:1216/133950.226:ERROR:../../../qtwebengine/src/3rdparty/chromium/gpu/ipc/host/gpu_disk_cache.cc:724] Gpu Cache Creation failed: -2
+[23020:37036:1216/133950.227:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/disk_cache.cc:236] Unable to create cache
+[23020:37036:1216/133950.229:ERROR:../../../qtwebengine/src/3rdparty/chromium/gpu/ipc/host/gpu_disk_cache.cc:724] Gpu Cache Creation failed: -2
+[23020:37036:1216/133950.229:ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\core\RelWithDebInfo\AMD64\../../../../../qtwebengine/src/3rdparty/chromium/net/disk_cache/disk_cache.cc:236] Unable to create cache
+[23020:37036:1216/133950.229:ERROR:../../../qtwebengine/src/3rdparty/chromium/gpu/ipc/host/gpu_disk_cache.cc:724] Gpu Cache Creation failed: -2
