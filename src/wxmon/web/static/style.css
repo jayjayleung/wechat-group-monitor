@@ -142,6 +142,15 @@ input, select { font-family: inherit; }
 .pill-act.busy { opacity: 1; }
 .pill-act.busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* 检测时间（非实际发生时间）：启动补报 / 轮询只能知道「什么时候发现少人」，
+   真实退群时间微信不落库。用 ≈ 前缀 + 次要色提示，避免被当成精确时间。 */
+.t.approx { color: var(--text-3); }
+.num.approx { color: var(--text-2); }
+.ts-note {
+  display: block; margin-top: 3px;
+  font-size: 11px; color: var(--text-3); line-height: 1.5;
+}
 .tb-sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .12); }
 
 /* 顶部只剩信息展示；铃铛/齿轮/窗口按钮已移除（入口在左侧导航 + 系统标题栏） */

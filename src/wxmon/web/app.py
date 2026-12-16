@@ -172,6 +172,13 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
             return {"watched": len(picked), "saved": saved}
         return mon.store.room_summaries()
 
+    @app.get("/api/room-owner")
+    def api_room_owner(room_id: str = Query("")):
+        """群主信息：补报/轮询事件无法得知实际操作人（微信未存该消息），
+        前端据此展示「本群群主」作为候选参考。"""
+        o = mon.room_owner(room_id)
+        return {"room_id": room_id, "wxid": o.get("wxid", ""), "name": o.get("name", "")}
+
     @app.get("/api/rooms/{room_id}/members")
     def api_members(room_id: str, limit: int = Query(500, ge=1, le=5000)):
         members = mon.members(room_id)

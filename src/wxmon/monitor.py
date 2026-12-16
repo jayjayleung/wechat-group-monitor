@@ -158,13 +158,13 @@ class Monitor:
                     win = 6 * 3600.0
                     for w, n in gone:
                         self._emit(rid, rname, LEAVE, w, n, source="startup",
-                                   dedup_window=win)
+                                   dedup_window=win, ts_exact=False)
                     # only_exit 要与事件/轮询两条路径保持一致：
                     # 三路都尊重同一个开关，否则会出现「重启才看到入群」的怪现象。
                     if not only_exit:
                         for w, n in came:
                             self._emit(rid, rname, JOIN, w, n, source="startup",
-                                       dedup_window=win)
+                                       dedup_window=win, ts_exact=False)
             self.store.replace_members(rid, new)
         log.info("启动快照校验完成（%d 个群）", len(self.rooms))
 
@@ -493,11 +493,11 @@ class Monitor:
             win = 6 * 3600.0
             for w, n in gone:
                 count += int(self._emit(rid, rname, LEAVE, w, n, source="poll",
-                                        dedup_window=win))
+                                        dedup_window=win, ts_exact=False))
             if not self.cfg.monitor.only_exit:
                 for w, n in came:
                     count += int(self._emit(rid, rname, JOIN, w, n, source="poll",
-                                            dedup_window=win))
+                                            dedup_window=win, ts_exact=False))
         return count
 
     # ---------------- 成员档案缓存（微信号 / 头像 md5） ----------------
@@ -535,7 +535,8 @@ class Monitor:
               wxid: Optional[str], name: str, operator: Optional[str] = None,
               raw: str = "", source: str = "event", resolved: bool = False,
               ts: Optional[float] = None, msg_id: str = "",
-              dedup_window: Optional[float] = None) -> bool:
+              dedup_window: Optional[float] = None,
+              ts_exact: bool = True) -> bool:
         if wxid and wxid in set(self.cfg.monitor.ignore_wxids):
             return False
         if action in EXIT_ACTIONS and not name:
@@ -569,6 +570,7 @@ class Monitor:
             room_id=room_id, room_name=room_name,
             action=action, wxid=wxid, name=name, operator=operator,
             raw=raw, source=source, resolved=resolved,
+            ts_exact=1 if ts_exact else 0,
         )
         self.store.record_event(ev)
         log.info("[%s] %s %s%s", room_name, action, name, f" ({wxid})" if wxid else "")
@@ -650,6 +652,16 @@ class Monitor:
 
     def members(self, room_id: str) -> dict[str, str]:
         return self.store.load_members(room_id)
+
+    def room_owner(self, room_id: str) -> dict:
+        """群主信息（补报/轮询事件的操作人参考；拿不到就返回空）。"""
+        wx = self.wx
+        if wx is None or not hasattr(wx, "room_owner"):
+            return {"wxid": "", "name": ""}
+        try:
+            return wx.room_owner(room_id) or {"wxid": "", "name": ""}
+        except Exception:
+            return {"wxid": "", "name": ""}
 
     def get_room_name(self, room_id: str) -> str:
         return self.rooms.get(room_id) or self.store.get_room_name(room_id) or room_id

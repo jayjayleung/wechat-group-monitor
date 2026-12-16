@@ -172,6 +172,14 @@ class DemoWx:
             return "群主"
         return next(iter(members.values()))
 
+    def room_owner(self, room_id: str) -> dict:
+        """demo 用：把群里第一个人当群主，让「操作人参考」在演示里也有内容。"""
+        members = self._members.get(room_id) or {}
+        if not members:
+            return {"wxid": "", "name": ""}
+        wxid, name = next(iter(members.items()))
+        return {"wxid": wxid, "name": name}
+
 
 def seed_history(store, hours: int = 24, count: int = 36) -> None:
     """给 demo 模式预置一批历史事件，让 UI 一打开就有内容。"""
@@ -195,12 +203,18 @@ def seed_history(store, hours: int = 24, count: int = 36) -> None:
         if members and action != JOIN:
             wxid = random.choice(list(members))
             name = members[wxid]
+        # 演示数据也要符合真实来源语义：poll 来源是成员比对发现的，
+        # 时间只能是检测时刻（ts_exact=0），且拿不到操作人。
+        source = "poll" if random.random() < 0.35 else "event"
+        approx = source == "poll"
         ev = MemberEvent(
             ts=now - random.uniform(0, hours * 3600),
             room_id=rid, room_name=room_name, action=action,
             wxid=wxid, name=name,
-            operator=("群主" if action == KICK and random.random() < 0.6 else None),
-            source="poll" if random.random() < 0.35 else "event",
+            operator=("群主" if (action == KICK and not approx
+                                 and random.random() < 0.6) else None),
+            source=source,
             resolved=True,
+            ts_exact=0 if approx else 1,
         )
         store.record_event(ev)

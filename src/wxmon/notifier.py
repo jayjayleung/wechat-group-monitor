@@ -30,13 +30,18 @@ def format_text(ev: MemberEvent) -> str:
     icon = ACTION_ICON.get(ev.action, "ℹ️")
     label = ACTION_LABEL.get(ev.action, ev.action)
     when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ev.ts))
+    # ts_exact=0：时间是程序检测到的时刻，不是事件真实发生时间。
+    # 微信 4.x 不保存「退出了群聊」系统消息，只能靠成员比对发现，
+    # 真实时间不可知。推送里加 ≈ 前缀和备注，免得误读成精确到秒。
+    approx = not bool(getattr(ev, "ts_exact", 1))
+    when_disp = f"≈{when}" if approx else when
     if ev.action == RECALL:
         lines = [
             f"{icon} 【{label}】",
             f"群聊：{ev.room_name}",
             f"成员：{ev.name}" + (f"（{ev.wxid}）" if ev.wxid else ""),
             f"原文：{ev.raw or '（未能捕获）'}",
-            f"时间：{when}",
+            f"时间：{when_disp}",
         ]
         return "\n".join(lines)
     lines = [
@@ -46,9 +51,10 @@ def format_text(ev: MemberEvent) -> str:
     ]
     if ev.operator and ev.operator not in ("你", ev.name):
         lines.append(f"操作人：{ev.operator}")
-    lines.append(f"时间：{when}")
-    if ev.source == "poll":
-        lines.append("来源：成员列表轮询兜底")
+    lines.append(f"时间：{when_disp}")
+    if approx:
+        src = {"poll": "轮询", "startup": "启动补报"}.get(ev.source, ev.source)
+        lines.append(f"注：{src}检测时间，非实际发生时间（微信未保存退群系统消息）")
     return "\n".join(lines)
 
 

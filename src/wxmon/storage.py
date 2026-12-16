@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS events (
     raw        TEXT,
     source     TEXT,
     resolved   INTEGER DEFAULT 0,
-    msg_id     TEXT
+    msg_id     TEXT,
+    ts_exact   INTEGER DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
@@ -98,6 +99,16 @@ class Store:
                 if "msg_id" not in ecols:
                     self._conn.execute("ALTER TABLE events ADD COLUMN msg_id TEXT")
                     log.info("events 表已补 msg_id 列（用于跨重启去重）")
+            except Exception:
+                pass
+            try:
+                ecols = [r[1] for r in self._conn.execute("PRAGMA table_info(events)")]
+                if "ts_exact" not in ecols:
+                    # 旧库里所有历史事件都是「系统消息触发」或「未知来源」，
+                    # 默认按精确时间对待；新写入的 poll/startup 会显式置 0。
+                    self._conn.execute(
+                        "ALTER TABLE events ADD COLUMN ts_exact INTEGER DEFAULT 1")
+                    log.info("events 表已补 ts_exact 列（区分发生时间/检测时间）")
             except Exception:
                 pass
             # 同一条源消息只记一次事件。回溯补报会反复读到同一批老消息，
@@ -249,12 +260,13 @@ class Store:
             try:
                 cur = self._conn.execute(
                     "INSERT INTO events(ts, room_id, room_name, action, wxid, "
-                    "name, operator, raw, source, resolved, msg_id) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    "name, operator, raw, source, resolved, msg_id, ts_exact) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         ev.ts, ev.room_id, ev.room_name, ev.action, ev.wxid,
                         ev.name, ev.operator, ev.raw, ev.source,
                         int(ev.resolved), ev.msg_id or None,
+                        int(getattr(ev, "ts_exact", 1)),
                     ),
                 )
             except sqlite3.IntegrityError:

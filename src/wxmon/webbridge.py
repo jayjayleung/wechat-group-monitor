@@ -504,6 +504,15 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
                 return 200, [], "application/json"
             return 200, store.room_summaries(), "application/json"
 
+        if path == "/api/room-owner":
+            # 补报/轮询拿不到操作人，前端用「本群群主」做候选参考
+            rid = (qp("room_id") or "").strip()
+            if mon is None or not rid:
+                return 200, {"room_id": rid, "wxid": "", "name": ""}, "application/json"
+            o = mon.room_owner(rid)
+            return 200, {"room_id": rid, "wxid": o.get("wxid", ""),
+                         "name": o.get("name", "")}, "application/json"
+
         if path.startswith("/api/rooms/") and path.endswith("/members"):
             rid = path[len("/api/rooms/"):-len("/members")]
             if mon is None:

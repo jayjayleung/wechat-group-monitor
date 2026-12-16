@@ -581,11 +581,12 @@
           const d = await api('/api/events?' + params.toString());
           const rows = d.events || [];
           if (!rows.length) { toast('该群没有事件可导出', 'err'); return; }
-          const head = ['时间', '类型', '昵称', 'wxid', '微信号', '群名', '操作人', '来源'];
+          const head = ['时间', '时间精度', '类型', '昵称', 'wxid', '微信号', '群名', '操作人', '来源'];
           const lines = [head.join(',')];
           rows.forEach((e) => {
             lines.push([
-              fmtFull(e.ts), LABEL[e.action] || e.action, e.name || '', e.wxid || '',
+              fmtFull(e.ts), e.ts_exact === 0 ? '检测时间(非实际)' : '发生时间',
+              LABEL[e.action] || e.action, e.name || '', e.wxid || '',
               e.alias || '', roomName, e.operator || '', SRC[e.source] || '',
             ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
           });
@@ -754,7 +755,10 @@
         ${recallLine}
       </div>
       <div class="item-time">
-        <span class="t">${fmtTime(ev.ts)}</span>
+        <span class="t${ev.ts_exact === 0 ? ' approx' : ''}"
+              ${ev.ts_exact === 0
+                ? 'title="检测时间：成员列表比对发现的时刻，非实际退群时间"'
+                : ''}>${ev.ts_exact === 0 ? '≈' : ''}${fmtTime(ev.ts)}</span>
         <span class="d">${fmtDate(ev.ts)}</span>
       </div>
       <span class="item-arrow"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
@@ -984,6 +988,22 @@
   }
 
   // ───────── 渲染：详情面板 ─────────
+  // 群主信息：补报/轮询的被踢事件拿不到操作人，只能给出「本群群主」作参考。
+  // 按群缓存，一次请求够用；失败就当没有，不重试、不干扰界面。
+  async function ensureRoomOwner(roomId) {
+    if (!roomId) return null;
+    state.roomOwners = state.roomOwners || {};
+    if (roomId in state.roomOwners) return state.roomOwners[roomId];
+    state.roomOwners[roomId] = null;          // 占位，避免并发重复请求
+    try {
+      const r = await api('/api/room-owner?room_id=' + encodeURIComponent(roomId));
+      state.roomOwners[roomId] = r && r.name ? r : null;
+    } catch (_) {
+      state.roomOwners[roomId] = null;
+    }
+    return state.roomOwners[roomId];
+  }
+
   function renderDetail() {
     const ev = state.selected;
     const emptyEl = $('detailEmpty');
@@ -998,6 +1018,14 @@
     }
     emptyEl.hidden = true;
     bodyEl.hidden = false;
+
+    // 被踢/自己退群且没有操作人：补报来源拿不到，补一次群主信息再重绘
+    if ((ev.action === 'kick' || ev.action === 'self_leave') && !ev.operator
+        && !(state.roomOwners && state.roomOwners[ev.room_id])) {
+      ensureRoomOwner(ev.room_id).then((o) => {
+        if (o && state.selected === ev) renderDetail();
+      });
+    }
 
     // 头像
     // 注意：这里只能看 ev.wxid，**不能**再要求 ev.head_md5。
@@ -1050,10 +1078,32 @@
         sex === 1 ? '<span style="color:var(--blue-lt)">男 ♂</span>'
                   : '<span style="color:#f472b6">女 ♀</span>']);
     }
-    if (ev.operator && ev.operator !== ev.name) {
+    // 操作人：三种情况要分开说，别让空白看起来像「没人操作」
+    //   1) 有 operator        → 系统消息里的真实操作人
+    //   2) 主动退群且无 operator → 本来就没人操作，写明「无」
+    //   3) 补报/轮询的被踢事件  → 微信没存这条消息，操作人不可知，
+    //      只把「本群群主」作为候选参考列出来（不能冒充事实）
+    const noOp = !ev.operator || ev.operator === ev.name;
+    if (!noOp) {
       fields.push(['user', '操作人', esc(ev.operator)]);
+    } else if (act === 'leave') {
+      fields.push(['user', '操作人',
+        '<span style="color:var(--text-3)">— 主动退群，无操作人</span>']);
+    } else if (act === 'kick' || act === 'self_leave') {
+      const owner = state.roomOwners && state.roomOwners[ev.room_id];
+      const hint = owner && owner.name
+        ? `；本群群主：<b>${esc(owner.name)}</b>（可能是操作人）`
+        : '；群主信息未获取到';
+      fields.push(['user', '操作人',
+        `<span style="color:var(--text-3)">未知${ev.ts_exact === 0
+          ? '（补报/轮询无法获取，微信未保存该消息）' : ''}${hint}</span>`]);
     }
-    fields.push(['clock', '发生时间', `<span class="num">${fmtFull(ev.ts)}</span>`]);
+    const approx = ev.ts_exact === 0;
+    fields.push(['clock', approx ? '检测时间' : '发生时间',
+      `<span class="num${approx ? ' approx' : ''}">${approx ? '≈' : ''}${fmtFull(ev.ts)}</span>`
+      + (approx
+        ? '<span class="ts-note">成员列表比对发现，实际发生时间不可知</span>'
+        : '')]);
     if (SRC[ev.source]) fields.push(['zap', '来源', esc(SRC[ev.source])]);
 
     const ICONS = {

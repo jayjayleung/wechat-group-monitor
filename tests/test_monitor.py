@@ -67,6 +67,19 @@ def test_poll_detects_leave(mon):
     assert evs[0]["wxid"] == "wxid_b"
     assert evs[0]["name"] == "李四"
     assert evs[0]["source"] == "poll"
+    # 轮询只能知道「发现少了一个人」，时间是检测时刻，不是发生时刻
+    assert evs[0]["ts_exact"] == 0
+
+
+def test_event_time_is_exact(mon):
+    """系统消息触发的事件带消息真实时间，应该是精确时间（ts_exact=1）。"""
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon._handle_member_event(
+        ROOM, SystemEvent(action=LEAVE, name="李四", raw='"李四"退出了群聊'))
+    evs = mon.store.recent_events()
+    assert evs[0]["ts_exact"] == 1
 
 
 def test_poll_dedup(mon):

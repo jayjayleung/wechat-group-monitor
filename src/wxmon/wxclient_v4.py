@@ -432,6 +432,50 @@ class WxClientV4:
         except Exception:
             pass
         return base
+
+    # ---------------- 群主（补报事件的操作人参考） ----------------
+    def room_owner(self, room_id: str) -> dict:
+        """群主 wxid + 昵称。
+
+        补报/轮询事件是「成员列表比对」发现的，微信 4.x 根本不存别人的
+        退群/踢人系统消息（实测：全库 sysmsgtemplate 只有「加入群聊」和
+        「你被 X 移出」两种），所以这类事件的「操作人」无从得知。
+        唯一能提供的事实是「本群群主是谁」：踢人只可能由群主或管理员发起，
+        把它作为候选展示，比编一个操作人诚实。
+        """
+        rid = (room_id or "").strip()
+        if not rid:
+            return {"wxid": "", "name": ""}
+        cache = getattr(self, "_owner_cache", None)
+        if cache is None:
+            cache = self._owner_cache = {}
+        if rid in cache:
+            return dict(cache[rid])
+
+        owner_wxid = ""
+        try:
+            rows = self._query(
+                "SELECT owner FROM chat_room WHERE username = ? LIMIT 1", (rid,))
+            if rows:
+                owner_wxid = rows[0][0] or ""
+        except Exception:
+            owner_wxid = ""
+
+        name = ""
+        if owner_wxid:
+            try:
+                rows = self._query(
+                    "SELECT nick_name FROM contact WHERE username = ? LIMIT 1",
+                    (owner_wxid,))
+                if rows:
+                    name = rows[0][0] or ""
+            except Exception:
+                name = ""
+
+        out = {"wxid": owner_wxid, "name": name or owner_wxid}
+        cache[rid] = out
+        return dict(out)
+
     # ---------------- 连接 ----------------
     def _under_db_root(self, root: Path) -> Optional[Path]:
         direct = root / "db_storage"

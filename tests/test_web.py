@@ -141,6 +141,28 @@ def test_reconnect_demo(client):
     assert d["now_login"] is True
 
 
+def test_room_owner_demo(client):
+    """群主接口：补报/轮询拿不到操作人时，前端拿它当候选参考。"""
+    rid = client.get("/api/rooms").json()[0]["room_id"]
+    d = client.get("/api/room-owner?room_id=" + rid).json()
+    assert d["room_id"] == rid
+    assert d["name"]                       # demo 里把群里第一个人当群主
+
+
+def test_room_owner_unknown_room(client):
+    """不存在的群不该抛错，返回空即可。"""
+    d = client.get("/api/room-owner?room_id=不存在@chatroom").json()
+    assert d["wxid"] == ""
+    assert d["name"] == ""
+
+
+def test_events_expose_ts_exact(client):
+    """事件必须带 ts_exact 字段：前端靠它区分「发生时间 / 检测时间」。"""
+    ev = client.get("/api/events?limit=5").json()["events"]
+    assert ev
+    assert all("ts_exact" in e for e in ev)
+
+
 def test_reconnect_real(monkeypatch, tmp_path):
     """非 demo 的重连：清缓存 → 重连 → 重启消息流，全链路。"""
     from wxmon.web.app import create_app
