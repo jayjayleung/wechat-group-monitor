@@ -668,6 +668,11 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
             s["config_path"] = str(getattr(cfg, "config_path", "") or "") or None
             s["db_path"] = str(getattr(cfg, "db_path", "") or "")
             s["server_time"] = time.time()
+            try:
+                from . import __version__
+                s["version"] = __version__
+            except Exception:
+                s["version"] = ""
             # 微信身份：wxid + 昵称 + 客户端版本号（用于 UI 头部显示）
             wx_profile = {"wxid": "", "nickname": "", "version": "", "pid": 0, "mode": ""}
             if client is not None:
@@ -691,6 +696,16 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
             except Exception:
                 s["autostart"] = bool(getattr(getattr(cfg, "prefs", None),
                                                "autostart", False)) if cfg else False
+            # 系统主题（跟随系统用）：读 Windows 应用主题设置
+            try:
+                import winreg
+                with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER,
+                        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as _k:
+                    _v, _ = winreg.QueryValueEx(_k, "AppsUseLightTheme")
+                s["system_theme"] = "light" if int(_v) else "dark"
+            except Exception:
+                s["system_theme"] = "dark"
             return 200, s, "application/json"
 
         if path == "/api/reconnect":

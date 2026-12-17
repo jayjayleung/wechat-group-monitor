@@ -133,12 +133,29 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
         s["config_path"] = str(cfg.config_path) if cfg.config_path else None
         s["db_path"] = str(cfg.db_path)
         s["server_time"] = time.time()
+        try:
+            from wxmon import __version__
+            s["version"] = __version__
+        except Exception:
+            s["version"] = ""
         # 自启状态直读注册表：用户在系统里手动删掉也立刻反映，不看 yaml
         try:
             from wxmon.autostart import get_autostart
             s["autostart"] = get_autostart()
         except Exception:
             s["autostart"] = getattr(cfg.prefs, "autostart", False)
+        # 系统主题（跟随系统用）：读 Windows 应用主题设置（AppsUseLightTheme）
+        try:
+            import sys as _sys, winreg as _winreg
+            if _sys.platform == "win32":
+                with _winreg.OpenKey(_winreg.HKEY_CURRENT_USER,
+                                     r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as _k:
+                    _v, _ = _winreg.QueryValueEx(_k, "AppsUseLightTheme")
+                s["system_theme"] = "light" if int(_v) else "dark"
+            else:
+                s["system_theme"] = "dark"
+        except Exception:
+            s["system_theme"] = "dark"
         return s
 
     # ---------------- 群 ----------------

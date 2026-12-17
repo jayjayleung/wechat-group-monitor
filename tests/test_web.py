@@ -169,6 +169,13 @@ def test_autostart_status(client):
     assert isinstance(d["enabled"], bool)
 
 
+def test_status_has_system_theme_and_version(client):
+    """状态接口要带系统主题（跟随系统用）和版本号（关于页显示）。"""
+    s = client.get("/api/status").json()
+    assert s["system_theme"] in ("light", "dark")
+    assert s["version"]
+
+
 def test_autostart_toggle_demo_does_not_touch_registry(client):
     """demo 下切换自启不能真的写注册表，只回显前端想要的状态。"""
     from wxmon.autostart import get_autostart

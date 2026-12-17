@@ -328,6 +328,20 @@ button:disabled, .is-disabled {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; display: block;
 }
+
+/* 主题三选一：深色 / 浅色 / 跟随系统 */
+.theme-pick {
+  display: inline-flex; gap: 3px; padding: 3px; flex: none;
+  background: var(--card-2); border: 1px solid var(--line); border-radius: 9px;
+}
+.theme-pick .tp-btn {
+  border: none; background: transparent; cursor: pointer;
+  color: var(--text-3); font-size: 11px; font-weight: 500;
+  padding: 4px 10px; border-radius: 6px; transition: color .15s, background .15s;
+}
+.theme-pick .tp-btn:hover { color: var(--text); }
+.theme-pick .tp-btn.on { color: var(--green-lt); background: rgba(34, 197, 94, .14); }
+
 .ra-0 { background: linear-gradient(135deg,#1e6f4b,#0d3a26); }
 .ra-1 { background: linear-gradient(135deg,#2a6091,#123047); }
 .ra-2 { background: linear-gradient(135deg,#6b4b9a,#2f2145); }

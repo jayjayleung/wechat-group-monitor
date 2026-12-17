@@ -277,12 +277,15 @@ URL 参数可以直接定位视图，方便收藏：
 | 推送开关 | 托盘菜单勾选 |
 | 双版本微信 | 3.9.x（wcferry）/ 4.x（本地库）自动选择 |
 
-打包（onedir，下载即用）：
+打包（onefile 单文件 exe，下载即用）：
 
-\\at
+```bat
 pyinstaller --clean --noconfirm wxmon-qt.spec
-:: 产物 dist\wxmon-qt\ 整个目录分发；双击 wxmon-qt.exe 即用
-:: 目标机器无需 Python / .NET / WebView2
+:: 产物 dist\wxmon-qt.exe（单个文件，约 225MB）；双击即用
+:: 目标机器无需 Python / .NET / WebView2；首次运行自动在同目录生成 config\config.yaml
+:: 启动时会在 %TEMP% 自解压（约 1-2 秒），之后正常运行
+```
+
 回退路径：`--browser`（浏览器模式，起本地端口访问 Web 控制台）。
 
 打包依赖 `.NET` / `WebView2` 的情况已不再需要 —— 桌面端是纯 PySide6。

@@ -408,11 +408,13 @@
           ? `未保存 · ${r.member_count || 0} 人`
           : `${r.member_count || 0} 人`;
         const pinCls = isPinned ? 'pinned' : '';
+        // 已加载过的群头像直接内联 data-ok，重新渲染/切群时不再闪一下
+        const roomOk = window.__avatarOk.has(r.room_id) ? ' data-ok="1"' : '';
         return `<div class="room-item ${active} ${pinCls}" data-room="${esc(r.room_id)}"
                role="listitem" aria-selected="${active ? 'true' : 'false'}"
                title="${esc(disp.name)}\n${esc(r.room_id)}（双击查看成员 · 右键更多）">
           <div class="room-ava ${colorCls}">${esc((disp.name || '群').slice(0, 1))}<img
-            src="/api/avatar/${encodeURIComponent(r.room_id)}"
+            src="/api/avatar/${encodeURIComponent(r.room_id)}" data-id="${esc(r.room_id)}"${roomOk}
             data-base="/api/avatar/${encodeURIComponent(r.room_id)}"
             alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}"></div>
           <div class="room-meta">
@@ -434,7 +436,29 @@
         // 点进某个群 = 该群已读；点「全部群聊」= 当前列表里的事件都算看过
         if (rid) markRoomRead(rid);
         else markAllRoomsRead();
-        renderRooms();
+        // 关键：不 renderRooms() 整表重建 —— 那会重画所有 <img>，新节点没有
+        // data-ok，等 onload 才显，这一帧就露出首字母色块，看着像「头像没了
+        // 又回来」。这里只切 .active + 原地更新角标，头像节点保留，浏览器走
+        // 缓存（接口 Cache-Control 7 天）不重取，不闪。
+        box.querySelectorAll('.room-item').forEach((item) => {
+          const on = item.dataset.room === rid;
+          item.classList.toggle('active', on);
+          item.setAttribute('aria-selected', on ? 'true' : 'false');
+          const r = state.rooms.find((x) => x.room_id === item.dataset.room);
+          if (!r) return;
+          let badge = item.querySelector('.badge-exit');
+          if (roomUnread(r)) {
+            if (!badge) {
+              badge = document.createElement('span');
+              badge.className = 'badge-exit';
+              (item.querySelector('.room-right') || item).appendChild(badge);
+            }
+            badge.textContent = r.exits_24h || 0;
+            badge.title = `有新事件 · 24h 退群 ${r.exits_24h || 0}`;
+          } else if (badge) {
+            badge.remove();
+          }
+        });
         updateFilterHint();
         loadEvents(true);
       };
@@ -665,7 +689,12 @@
   // 失败重试到上限后隐藏节点，下层只剩首字母色块 —— 不然浏览器会
   // 画一个原生破图图标，看着像坏了。保留节点的意义是：下次重新渲染
   // （比如后端把图下载好了）时还会再走一遍加载，而不是被永久删除。
-  const AVATAR_ONLOAD = `(function(img){img.dataset.ok='1';})(this)`;
+  //
+  // 额外维护一份「已成功加载」的头像 id 集合（state.avatarOk）。
+  // 列表/事件重新渲染时，凡是已经在集合里的头像直接内联 data-ok="1"，
+  // 配合 7 天的 Cache-Control（浏览器命中内存/磁盘缓存），新节点
+  // 不再经历「透明 → onload → 显现」的过程，切群不再闪。
+  const AVATAR_ONLOAD = `(function(img){img.dataset.ok='1';window.__avatarOk&&(window.__avatarOk.add(img.dataset.id||img.src));})(this)`;
   const AVATAR_RETRY = `(function(img){
     var n = +(img.dataset.try || 0);
     var delays = ${JSON.stringify([900, 1400, 2200, 3200, 4500, 6000])};
@@ -680,14 +709,19 @@
     }
   })(this)`;
 
+  // 全局集合挂在 window，避免 IIFE 内闭包跨函数不便共享。
+  window.__avatarOk = new Set();
+
   function avatarHTML(ev, cls) {
     const wxid = ev.wxid || '';
     const seed = (ev.name || wxid || '?');
     const initial = esc(seed.slice(0, 1));
-    // 后端返回空时是 200 + 空体（不是 404），img 会触发 onerror
+    // 已加载成功的头像（在 __avatarOk 集合里）内联 data-ok=1，新节点
+    // 直接可见，跳过「透明→onload」的闪烁。
+    const knownOk = wxid && window.__avatarOk.has(wxid) ? ' data-ok="1"' : '';
     if (wxid) {
       return `<div class="${cls} has-img av-c${Math.abs(hashCode(seed)) % 6}">${initial}`
-        + `<img src="/api/avatar/${encodeURIComponent(wxid)}"`
+        + `<img src="/api/avatar/${encodeURIComponent(wxid)}" data-id="${esc(wxid)}"${knownOk}`
         + ` data-base="/api/avatar/${encodeURIComponent(wxid)}"`
         + ` alt="" loading="lazy" onload="${AVATAR_ONLOAD}" onerror="${AVATAR_RETRY}"></div>`;
     }
@@ -1500,6 +1534,8 @@
       state.demo = !!s.demo;
       state.notifyEnabled = !!s.notify_enabled;
       state.error = s.error;
+      // 跟随系统：状态里带着 Windows 当前主题，变了就跟着换
+      if (themePref() === 'system') applyTheme('system', false);
 
       renderStats();
 
@@ -2378,7 +2414,10 @@
       if (e.key === 'r') { e.preventDefault(); $('btnRefresh').click(); return; }
       if (e.key === 't') {
         e.preventDefault();
-        applyTheme(document.body.dataset.theme === 'light' ? 'dark' : 'light');
+        const seq = ['dark', 'light', 'system'];
+        const next = seq[(seq.indexOf(themePref()) + 1) % seq.length];
+        applyTheme(next);
+        toast('主题：' + ({ dark: '深色', light: '浅色', system: '跟随系统' }[next]), 'ok');
         return;
       }
       if (e.key === '?') { e.preventDefault(); toggleShortcutHelp(); return; }
@@ -2419,23 +2458,59 @@
   }
 
   // ───────── 主题 ─────────
-  function applyTheme(t) {
-    const light = t === 'light';
-    document.body.dataset.theme = light ? 'light' : 'dark';
-    try { localStorage.setItem('wxmon-theme', light ? 'light' : 'dark'); } catch (_) {}
+  // 主题偏好：'dark' | 'light' | 'system'（跟随系统）。
+  // body[data-theme] 只承载解析后的 light/dark（CSS 只认这两个），
+  // 偏好本身记在 localStorage 的 wxmon-theme 和 body[data-theme-pref]。
+  const THEME_KEY = 'wxmon-theme';
+
+  function themePref() {
+    let t = 'dark';
+    try { t = localStorage.getItem(THEME_KEY) || 'dark'; } catch (_) {}
+    return (t === 'light' || t === 'dark' || t === 'system') ? t : 'dark';
+  }
+
+  function systemTheme() {
+    // 优先用后端读到的 Windows 应用主题：QtWebEngine 的 prefers-color-scheme
+    // 不一定跟着系统走（取决于 Qt 的调色板），后端直接读注册表最可靠。
+    const st = state.status && state.status.system_theme;
+    if (st === 'light' || st === 'dark') return st;
+    try {
+      if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+      if (window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+    } catch (_) {}
+    return 'dark';
+  }
+
+  function applyTheme(pref, persist = true) {
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'dark';
+    const resolved = pref === 'system' ? systemTheme() : pref;
+    document.body.dataset.theme = resolved;
+    document.body.dataset.themePref = pref;
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, pref); } catch (_) {}
+    }
   }
 
   function initTheme() {
-    let t = 'dark';
-    try { t = localStorage.getItem('wxmon-theme') || 'dark'; } catch (_) {}
-    applyTheme(t);
+    applyTheme(themePref(), false);
+    // 跟随系统时，系统切换深浅色要实时跟着变（matchMedia 兜底；
+    // 后端 system_theme 由每秒/每 30 秒的 loadStatus 刷新后也会重算）
+    try {
+      const mq = window.matchMedia('(prefers-color-scheme: light)');
+      const onChange = () => {
+        if (themePref() === 'system') applyTheme('system', false);
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    } catch (_) {}
   }
 
   // ───────── 设置弹窗（复用现有能力：告警/撤回/主题/退出） ─────────
   function openSettings() {
     const existing = document.getElementById('settingsMask');
     if (existing) { existing.hidden = false; return; }
-    const light = document.body.dataset.theme === 'light';
+    const pref = themePref();
+    const prefLabel = { dark: '深色', light: '浅色', system: '跟随系统' }[pref] || '深色';
     const mask = document.createElement('div');
     mask.id = 'settingsMask';
     mask.className = 'modal-mask';
@@ -2457,8 +2532,8 @@
           </div>
           <div class="toggle-row" style="margin-bottom:8px">
             <span class="tr-ico"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></span>
-            <span class="tr-label">浅色主题</span>
-            <button class="switch ${light ? 'on' : ''}" data-act="theme"><i></i></button>
+            <span class="tr-label">主题：<b data-f="theme" style="color:var(--text)">${prefLabel}</b></span>
+            <button class="btn-ghost" data-act="theme" title="点击切换：深色 → 浅色 → 跟随系统">切换</button>
           </div>
           <div class="dt-field" style="border-top:1px solid var(--line-soft);padding-top:10px;margin-top:4px">
             <span class="f-label">运行时长</span>
@@ -2510,9 +2585,15 @@
         return;
       }
       if (act === 'theme') {
-        const next = document.body.dataset.theme === 'light' ? 'dark' : 'light';
+        // 三态循环：深色 → 浅色 → 跟随系统 → 深色
+        const seq = ['dark', 'light', 'system'];
+        const i = seq.indexOf(themePref());
+        const next = seq[(i + 1) % seq.length];
         applyTheme(next);
-        actBtn.classList.toggle('on', next === 'light');
+        const label = { dark: '深色', light: '浅色', system: '跟随系统' }[next];
+        const lb = mask.querySelector('[data-f="theme"]');
+        if (lb) lb.textContent = label;
+        toast('主题：' + label, 'ok');
         return;
       }
       if (act === 'notify') { actBtn.click(); $('btnNotify').click(); return; }
@@ -2521,12 +2602,6 @@
   }
 
   function modalMaskHide(el) { if (el) el.hidden = true; }
-
-  function initTheme() {
-    let t = 'dark';
-    try { t = localStorage.getItem('wxmon-theme') || 'dark'; } catch (_) {}
-    applyTheme(t);
-  }
 
   // ───────── 启动 ─────────
   async function boot() {
@@ -2605,8 +2680,8 @@ function renderPage(page, host) {
       <div class="ph-actions" id="pageActions"></div>
     </div>
     <div class="page-body" id="pageBody"><div class="sk-wrap">${
-      '<div class="sk"><div class="sk-ava"></div><div class="sk-main">'
-      + '<div class="sk-line w40"></div><div class="sk-line w64"></div></div></div>'.repeat(4)
+      ('<div class="sk"><div class="sk-ava"></div><div class="sk-main">'
+       + '<div class="sk-line w40"></div><div class="sk-line w64"></div></div></div>').repeat(4)
     }</div></div>`;
 
   if (page === 'manage') renderManagePage();
@@ -2984,6 +3059,7 @@ function renderSettingsPage() {
 
   const s = state.status || {};
   const light = document.body.dataset.theme === 'light';
+  const pref = themePref();
 
   body.innerHTML = `
     <div class="st-sec">
@@ -3021,10 +3097,13 @@ function renderSettingsPage() {
     <div class="st-sec">
       <h4>外观</h4>
       <div class="st-row">
-        <div><div class="st-name">浅色主题</div>
-          <div class="st-desc">切换深色 / 浅色界面</div></div>
-        <button class="switch ${light ? 'on' : ''}" id="stTheme"
-                role="switch" aria-checked="${light}" aria-label="浅色主题"><i></i></button>
+        <div><div class="st-name">主题</div>
+          <div class="st-desc">深色 / 浅色，或跟随 Windows 系统设置自动切换</div></div>
+        <div class="theme-pick" id="stThemePick" role="radiogroup" aria-label="主题">
+          <button class="tp-btn ${pref === 'dark' ? 'on' : ''}" data-t="dark">深色</button>
+          <button class="tp-btn ${pref === 'light' ? 'on' : ''}" data-t="light">浅色</button>
+          <button class="tp-btn ${pref === 'system' ? 'on' : ''}" data-t="system">跟随系统</button>
+        </div>
       </div>
     </div>
 
@@ -3056,7 +3135,7 @@ function renderSettingsPage() {
         <div>
           <b>群聊守护</b>
           <span>GroupTrace · 微信群成员变化监控</span>
-          <span class="num">版本 1.0.0</span>
+          <span class="num">版本 ${esc(s.version || '—')}</span>
         </div>
       </div>
     </div>`;
@@ -3086,10 +3165,17 @@ function renderSettingsPage() {
     document.getElementById('btnRecall').click();
     setTimeout(renderSettingsPage, 400);
   };
-  if (st('stTheme')) st('stTheme').onclick = () => {
-    applyTheme(document.body.dataset.theme === 'light' ? 'dark' : 'light');
-    renderSettingsPage();
-  };
+  const stThemePick = st('stThemePick');
+  if (stThemePick) {
+    stThemePick.onclick = (e) => {
+      const btn = e.target.closest('.tp-btn');
+      if (!btn || btn.classList.contains('on')) return;
+      applyTheme(btn.dataset.t);
+      stThemePick.querySelectorAll('.tp-btn').forEach((b) =>
+        b.classList.toggle('on', b === btn));
+      toast(btn.dataset.t === 'system' ? '已跟随系统主题' : '已切换主题', 'ok');
+    };
+  }
   if (st('stQuit')) st('stQuit').onclick = (e) => {
     const btn = e.currentTarget;
     if (btn.dataset.armed === '1') {
