@@ -2011,7 +2011,8 @@
         toast(wasOn ? '正在断开并重连微信…' : '正在重连微信…', 'info');
         try {
           const r = await api('/api/reconnect', { method: 'GET' });
-          await sleep(400);
+          // 给后端一点时间把连接状态落定，再刷新界面（原先用不存在的 sleep() 直接报错）
+          await new Promise((res) => setTimeout(res, 400));
           await loadStatus(true);
           if (r && r.ok) {
             toast('已重新连接微信', 'ok');
