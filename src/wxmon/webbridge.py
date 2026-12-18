@@ -706,6 +706,8 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
                 s["system_theme"] = "light" if int(_v) else "dark"
             except Exception:
                 s["system_theme"] = "dark"
+            # 主题偏好存 config.yaml（prefs.theme），前端不再用浏览器 localStorage
+            s["theme_pref"] = getattr(getattr(cfg, "prefs", None), "theme", "dark") if cfg else "dark"
             return 200, s, "application/json"
 
         if path == "/api/reconnect":
@@ -766,6 +768,43 @@ class WxmonSchemeHandler(QWebEngineUrlSchemeHandler):
 
         if path == "/api/autostart":
             return self._api_autostart(cfg, qp("on"))
+
+        if path == "/api/theme":
+            # 主题偏好：存 yaml 的 prefs.theme（不放浏览器存储，见 app.js 注释）
+            value = qp("value")
+            cur = getattr(getattr(cfg, "prefs", None), "theme", "dark") if cfg else "dark"
+            if not value:
+                return 200, {"theme": cur}, "application/json"
+            if value not in ("dark", "light", "system"):
+                return 200, {"error": "value 只能是 dark / light / system"}, "application/json"
+            if cfg is not None:
+                try:
+                    from .config import save_config_file
+                    cfg.prefs.theme = value
+                    save_config_file(cfg)
+                    cur = cfg.prefs.theme
+                except Exception as e:
+                    log.warning("保存主题偏好失败: %s", e)
+            return 200, {"ok": True, "theme": cur}, "application/json"
+
+        if path == "/api/ui-state":
+            # 已读水位：config/ui_state.json（不占浏览器 LevelDB）
+            from . import ui_state
+            base = getattr(cfg, "base_dir", ".") if cfg else "."
+            room = qp("room")
+            all_read = qp("all_read")
+            last_seen = qp("last_seen")
+            if room:
+                st = ui_state.touch_room(base, room)
+            elif all_read:
+                ids = store.all_room_ids() if store is not None else []
+                st = ui_state.touch_all(base, ids)
+            elif last_seen:
+                st = ui_state.touch_last_seen(base)
+            else:
+                st = ui_state.load(base)
+            return 200, {"room_read": st.get("room_read", {}),
+                         "last_seen": st.get("last_seen", 0)}, "application/json"
 
         if path == "/api/recall":
             # 撤回监听开关：读 cfg（Monitor 每条消息实时读，无需重启），写回 yaml

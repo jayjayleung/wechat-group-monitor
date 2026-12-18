@@ -66,6 +66,12 @@ class AppPrefs:
     """与业务无关的本机偏好（yaml 里的 prefs 段）。"""
     # 开机自启：Windows 下写 HKCU\...\Run 注册表项
     autostart: bool = False
+    # 主题：dark / light / system（跟随系统）
+    #
+    # 为什么不放浏览器 localStorage：QtWebEngine 的 Local Storage 是 LevelDB，
+    # 跑久了会退化 —— 实测累积后第一次 getItem 卡 5.5 秒，整个首屏从 2.5s
+    # 变成 8s。放 yaml 里既稳定又能跟着配置一起备份。
+    theme: str = "dark"
 
 
 @dataclass
@@ -127,6 +133,12 @@ notify:
 
 storage:
   db: "state.db"
+
+prefs:
+  # 开机自启（设置页可切）
+  autostart: false
+  # 主题：dark / light / system（system = 跟随 Windows 深浅色）
+  theme: dark
 """
 
 
@@ -202,6 +214,7 @@ def save_config_file(cfg: AppConfig) -> Path:
         "storage": {"db": cfg.storage.db},
         "prefs": {
             "autostart": bool(getattr(cfg.prefs, "autostart", False)),
+            "theme": getattr(cfg.prefs, "theme", "dark"),
         },
     }
     p.parent.mkdir(parents=True, exist_ok=True)

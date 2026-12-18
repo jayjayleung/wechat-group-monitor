@@ -308,26 +308,32 @@
   function markRoomRead(roomId) {
     if (!roomId) return;
     roomReadMap()[roomId] = roomLastTs(roomId) || Date.now() / 1000;
-    saveRoomRead();
+    saveRoomRead({ room: roomId });
   }
 
   function markAllRoomsRead() {
     const m = roomReadMap();
     state.rooms.forEach((r) => { m[r.room_id] = r.last_ts || Date.now() / 1000; });
-    saveRoomRead();
+    saveRoomRead({ allRead: true });
   }
 
-  function saveRoomRead() {
-    try {
-      localStorage.setItem('wxmon-room-read', JSON.stringify(roomReadMap()));
-    } catch (e) { /* 隐私模式忽略 */ }
+  // 已读水位存后端（config/ui_state.json），不写 localStorage：
+  // QtWebEngine 的 Local Storage 是 LevelDB，跑久了会退化到「首次读取卡 5 秒」。
+  function saveRoomRead(opts) {
+    const q = opts && opts.allRead ? '?all_read=1'
+      : (opts && opts.room ? '?room=' + encodeURIComponent(opts.room) : '');
+    api('/api/ui-state' + q).catch(() => { /* 存不上不影响显示 */ });
   }
 
-  function loadRoomRead() {
+  async function loadRoomRead() {
     try {
-      const raw = localStorage.getItem('wxmon-room-read');
-      if (raw) state.roomRead = JSON.parse(raw) || {};
-    } catch (e) { state.roomRead = {}; }
+      const d = await api('/api/ui-state');
+      state.roomRead = (d && d.room_read) || {};
+      state.lastSeen = Number((d && d.last_seen) || 0);
+    } catch (e) {
+      state.roomRead = {};
+      state.lastSeen = 0;
+    }
   }
 
   // ───────── 渲染：群列表 ─────────
@@ -1536,7 +1542,9 @@
       state.demo = !!s.demo;
       state.notifyEnabled = !!s.notify_enabled;
       state.error = s.error;
-      // 跟随系统：状态里带着 Windows 当前主题，变了就跟着换
+      // 跟随系统：状态里带着 Windows 当前主题，变了就跟着换；
+      // 主题偏好也以状态为准（config.yaml 是唯一事实来源）
+      applyThemeFromStatus(s);
       if (themePref() === 'system') applyTheme('system', false);
       // 通知中心是纯统计页：状态一刷新就重画，否则数字永远停在进页面那一刻
       // （loadStatus 每 30 秒一次、每条事件后 1.2 秒合并一次）
@@ -1610,7 +1618,7 @@
 
       // 未读角标：真实未读 = 今日事件中 ts > lastSeenTs 的部分
       const todayN = (s.stats && s.stats.today_all) || 0;
-      const lastSeen = Number(localStorage.getItem('wxmon-lastSeen') || 0);
+      const lastSeen = Number(state.lastSeen || 0);
       const lastEvent = (s.stats && s.stats.last_event_ts) || 0;
       // 今日有事件且最近一条比已读时间新 → 视为有未读
       const unread = (todayN > 0 && lastEvent > lastSeen) ? todayN : 0;
@@ -2224,7 +2232,8 @@
         });
         // 通知中心 = 已读
         if (page === 'notify') {
-          localStorage.setItem('wxmon-lastSeen', String(Date.now() / 1000));
+          state.lastSeen = Date.now() / 1000;
+          api('/api/ui-state?last_seen=1').catch(() => {});
           state.unread = 0;
           const nb = $('navNotifyBadge');
           if (nb) nb.hidden = true;
@@ -2475,49 +2484,43 @@
   // ───────── 主题 ─────────
   // 主题偏好：'dark' | 'light' | 'system'（跟随系统）。
   // body[data-theme] 只承载解析后的 light/dark（CSS 只认这两个），
-  // 偏好本身记在 localStorage 的 wxmon-theme 和 body[data-theme-pref]。
-  const THEME_KEY = 'wxmon-theme';
+  // 偏好本身存在 config.yaml 的 prefs.theme，由 /api/status 带回、改动走 /api/theme。
+  //
+  // 早期版本存 localStorage，结果被 QtWebEngine 的 LevelDB 拖慢：跑久之后
+  // 冷启动第一次 getItem 能卡 5.5 秒，首屏 2.5s → 8s。改后端存储后启动路径
+  // 完全不再碰浏览器存储。
+  let themePrefCache = 'dark';
 
   function themePref() {
-    let t = 'dark';
-    try { t = localStorage.getItem(THEME_KEY) || 'dark'; } catch (_) {}
-    return (t === 'light' || t === 'dark' || t === 'system') ? t : 'dark';
+    return themePrefCache === 'light' || themePrefCache === 'system'
+      ? themePrefCache : 'dark';
   }
 
   function systemTheme() {
-    // 优先用后端读到的 Windows 应用主题：QtWebEngine 的 prefers-color-scheme
-    // 不一定跟着系统走（取决于 Qt 的调色板），后端直接读注册表最可靠。
+    // 只用后端读到的 Windows 应用主题（/api/status 的 system_theme）
     const st = state.status && state.status.system_theme;
-    if (st === 'light' || st === 'dark') return st;
-    try {
-      if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
-      if (window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
-    } catch (_) {}
-    return 'dark';
+    return st === 'light' ? 'light' : 'dark';
   }
 
   function applyTheme(pref, persist = true) {
     if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'dark';
+    themePrefCache = pref;
     const resolved = pref === 'system' ? systemTheme() : pref;
     document.body.dataset.theme = resolved;
     document.body.dataset.themePref = pref;
-    if (persist) {
-      try { localStorage.setItem(THEME_KEY, pref); } catch (_) {}
-    }
+    if (persist) api('/api/theme?value=' + pref).catch(() => {});
   }
 
   function initTheme() {
-    applyTheme(themePref(), false);
-    // 跟随系统时，系统切换深浅色要实时跟着变（matchMedia 兜底；
-    // 后端 system_theme 由每秒/每 30 秒的 loadStatus 刷新后也会重算）
-    try {
-      const mq = window.matchMedia('(prefers-color-scheme: light)');
-      const onChange = () => {
-        if (themePref() === 'system') applyTheme('system', false);
-      };
-      if (mq.addEventListener) mq.addEventListener('change', onChange);
-      else if (mq.addListener) mq.addListener(onChange);
-    } catch (_) {}
+    // 启动只设默认深色；真正的偏好在 /api/status 回来后由 applyThemeFromStatus 应用
+    applyTheme(themePrefCache, false);
+  }
+
+  function applyThemeFromStatus(s) {
+    const pref = s && s.theme_pref;
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return;
+    if (pref === themePrefCache && pref !== 'system') return;
+    applyTheme(pref, false);
   }
 
   // ───────── 设置弹窗（复用现有能力：告警/撤回/主题/退出） ─────────
@@ -2994,7 +2997,7 @@ function renderNotifyPage() {
     ['加入群聊', 'join', ba.join || 0, 'var(--green)'],
     ['撤回消息', 'recall', ba.recall || 0, 'var(--purple)'],
   ];
-  const lastSeen = Number(localStorage.getItem('wxmon-lastSeen') || 0);
+  const lastSeen = Number(state.lastSeen || 0);
   const lastEvent = s.last_event_ts || 0;
   void lastSeen; void lastEvent;
 

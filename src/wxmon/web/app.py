@@ -156,6 +156,8 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
                 s["system_theme"] = "dark"
         except Exception:
             s["system_theme"] = "dark"
+        # 主题偏好（dark / light / system）—— 存 yaml，不放浏览器存储
+        s["theme_pref"] = getattr(cfg.prefs, "theme", "dark")
         return s
 
     # ---------------- 群 ----------------
@@ -444,6 +446,41 @@ def create_app(cfg, demo: bool = False) -> FastAPI:
             return {"ok": True, "enabled": get_autostart(), "msg": msg}
         return {"ok": False, "enabled": cur, "error": msg}
 
+
+    @app.get("/api/theme")
+    def api_theme(value: Optional[str] = Query(None)):
+        """主题偏好：无参=只查，?value=dark|light|system 切换（存 config.yaml）。"""
+        cur = getattr(cfg.prefs, "theme", "dark")
+        if value is None:
+            return {"theme": cur}
+        if value not in ("dark", "light", "system"):
+            raise HTTPException(400, "value 只能是 dark / light / system")
+        cfg.prefs.theme = value
+        try:
+            from wxmon.config import save_config_file
+            save_config_file(cfg)
+        except Exception as e:
+            log.warning("保存主题偏好失败: %s", e)
+        return {"ok": True, "theme": cfg.prefs.theme}
+
+    @app.get("/api/ui-state")
+    def api_ui_state(room: Optional[str] = Query(None),
+                     all_read: Optional[str] = Query(None),
+                     last_seen: Optional[str] = Query(None)):
+        """界面状态（已读水位）：存 config/ui_state.json，不占浏览器存储。"""
+        from wxmon import ui_state
+
+        base = cfg.base_dir
+        if room:
+            st = ui_state.touch_room(base, room)
+        elif all_read:
+            st = ui_state.touch_all(base, mon.store.all_room_ids())
+        elif last_seen:
+            st = ui_state.touch_last_seen(base)
+        else:
+            st = ui_state.load(base)
+        return {"room_read": st.get("room_read", {}),
+                "last_seen": st.get("last_seen", 0)}
 
     @app.post("/api/test-notify")
     def api_test_notify():

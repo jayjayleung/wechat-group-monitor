@@ -162,18 +162,13 @@ class MainWindow(QMainWindow):
         self.view = QWebEngineView(self)
         self.setCentralWidget(self.view)
 
-        self.profile = QWebEngineProfile("wxmon-qt", self)
-        # 缓存路径显式钉到 _ensure_data_dir 建好的目录（避开默认目录的权限坑）
-        try:
-            import os as _os
-            from pathlib import Path as _P
-            _base = _P(_os.environ.get("LOCALAPPDATA") or _P.home()) / "wxmon-qt"
-            if (_base / "cache").is_dir():
-                self.profile.setCachePath(str(_base / "cache" / "wxmon-qt"))
-            if (_base / "data").is_dir():
-                self.profile.setPersistentStoragePath(str(_base / "data" / "wxmon-qt"))
-        except Exception:
-            pass
+        # 无痕 profile：不落盘 → 没有 Local Storage（LevelDB）累积退化，
+        # 也没有磁盘缓存权限问题。实测一个用了很久的 profile，冷启动第一次
+        # localStorage.getItem 要 5.5 秒，整个首屏 2.5s → 8s；无痕后稳定 2.5s。
+        # 代价：浏览器侧不保存任何数据 —— 主题/已读水位已经改存
+        # config.yaml 和 config/ui_state.json，头像走 Python 侧的磁盘缓存，
+        # 所以对功能没有影响。
+        self.profile = QWebEngineProfile(self)
         self.handler = webbridge.WxmonSchemeHandler(self._ctx, static_dir(), self)
         self.profile.installUrlSchemeHandler(webbridge.SCHEME, self.handler)
         self.handler.set_quit_hook(self.quit_app)   # 页面「退出」→ 整体退出（不弹托盘气泡）
@@ -529,7 +524,8 @@ def _patch_qtwebengine():
      1. 关 Chromium 沙箱：本应用是本地监控桌面端，不靠浏览器沙箱隔离，
         而在受限令牌/杀软拦截下沙箱会让渲染子进程直接起不来；
      2. 关 GPU / 着色器磁盘缓存：软件渲染足够，且能绕开缓存目录被占用；
-     3. 兜底给一个明确可写的用户数据目录（见 _ensure_data_dir）。
+     3. WebView 用无痕 profile（见 MainWindow）：完全不落盘，既没有
+        LevelDB 累积导致的启动退化，也没有缓存目录权限问题。
     """
     import os
 
@@ -542,29 +538,8 @@ def _patch_qtwebengine():
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = flags
 
 
-def _ensure_data_dir() -> None:
-    """把 QWebEngine 的缓存/用户数据指到确定可写的位置。
-
-    默认位置是 %APPDATA%\\python\\QtWebEngine\\<name>，由进程身份决定；
-    受限令牌或杀软可能让它变成「拒绝访问」，然后就是白屏。
-    这里显式创建并写入自己的目录，权限随应用目录走。
-    """
-    import os
-    from pathlib import Path
-
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "wxmon-qt"
-    for sub in ("cache", "data"):
-        try:
-            (base / sub).mkdir(parents=True, exist_ok=True)
-        except Exception:
-            return
-    os.environ.setdefault("QTWEBENGINE_CACHE_PATH", str(base / "cache"))
-    os.environ.setdefault("QTWEBENGINE_DATA_PATH", str(base / "data"))
-
-
 def run_qt(cfg: AppConfig, demo: bool = False) -> int:
     _patch_qtwebengine()
-    _ensure_data_dir()
     # AppUserModelID 必须在建窗前设置（任务栏图标归属）
     set_app_user_model_id()
     # scheme 必须在 QApplication 之前注册
