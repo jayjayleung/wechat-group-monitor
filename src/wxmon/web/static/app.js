@@ -480,6 +480,9 @@
 
   /* ───────── 群列表右键菜单 ───────── */
   let roomMenuEl = null;
+  // 「在群聊管理中定位」待处理的群：renderManagePage 是异步的，
+  // 必须等它 paint 完再滚动/高亮，不能用固定延时去猜。
+  let pendingLocate = null;
 
   function closeRoomMenu() {
     if (roomMenuEl) {
@@ -626,17 +629,14 @@
         }, { errText: '导出失败' });
         break;
       case 'manage':
+        // 定位到群聊管理里的这个群：不能靠 setTimeout 猜渲染时机 ——
+        // renderManagePage 要先 await /api/discover（220 个群要扫好几秒），
+        // 420ms 后 mpSearch 根本还不存在，搜索永远不生效。
+        // 改为记下待定位的群，等页面真正 paint 完再去滚动 + 闪烁高亮。
+        pendingLocate = roomId;
         switchPage('manage');
         document.querySelectorAll('.nav-item').forEach((b) =>
           b.classList.toggle('active', b.dataset.page === 'manage'));
-        // 等页面渲染后搜索该群
-        setTimeout(() => {
-          const s = document.getElementById('mpSearch');
-          if (s) {
-            s.value = roomName;
-            s.dispatchEvent(new Event('input'));
-          }
-        }, 420);
         break;
       default:
         break;
@@ -2774,6 +2774,27 @@ async function renderManagePage() {
         paint();
       };
     });
+
+    // 从右键菜单「在群聊管理中定位」进来：滚到该群并闪烁提示。
+    // 用 requestAnimationFrame 等布局完成后再量位置；高亮保持到用户下次操作。
+    if (pendingLocate) {
+      const locateId = pendingLocate;
+      pendingLocate = null;
+      // 直接比 dataset.id，不用属性选择器 —— room_id 里带 @，拼 CSS 选择器
+      // 容易踩转义坑（CSS.escape 对属性值并不适用）
+      const target = Array.from(body.querySelectorAll('.mp-row'))
+        .find((el) => el.dataset.id === locateId);
+      if (target) {
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          target.classList.add('mp-flash');
+          // 4 次脉冲（600ms × 4 ≈ 2.4s）后移除类，避免下次重绘残留
+          setTimeout(() => target.classList.remove('mp-flash'), 2600);
+        });
+      } else {
+        toast('列表里没找到该群（可能已不在微信列表里）', 'err');
+      }
+    }
   };
 
   const searchEl = document.getElementById('mpSearch');
