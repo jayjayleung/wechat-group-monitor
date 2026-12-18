@@ -56,35 +56,55 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "版本: $v"
 
-      - name: Build (PyInstaller onefile)
+      - name: Build (PyInstaller onedir)
         run: python -m PyInstaller wxmon-qt.spec --noconfirm --clean
+
+      - name: Build (PyInstaller onefile)
+        shell: pwsh
+        run: |
+          $env:WXMON_ONEFILE = "1"
+          python -m PyInstaller wxmon-qt.spec --noconfirm --clean --distpath dist-onefile
 
       - name: Report bundle size
         shell: pwsh
         run: |
-          $exe = "dist\wxmon-qt.exe"
-          if (-not (Test-Path $exe)) { throw "缺少产物: $exe" }
-          $mb = (Get-Item $exe).Length / 1MB
-          Write-Host ("bundle: 1 file, {0:N1} MB (onefile)" -f $mb)
+          $dir = "dist\wxmon-qt"
+          $exe = "dist-onefile\wxmon-qt.exe"
+          if (-not (Test-Path (Join-Path $dir "wxmon-qt.exe"))) { throw "缺少目录版产物" }
+          if (-not (Test-Path $exe)) { throw "缺少单文件产物" }
+          $dirMb = ((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB
+          $oneMb = (Get-Item $exe).Length / 1MB
+          Write-Host ("onedir : {0:N1} MB (启动快)" -f $dirMb)
+          Write-Host ("onefile: {0:N1} MB (便携)" -f $oneMb)
+          # 关键文件完整性
+          foreach ($f in @("wxmon-qt.exe",
+                           "_internal\PySide6\Qt6WebEngineCore.dll",
+                           "_internal\web_static\index.html")) {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "目录版缺少关键文件: $f" }
+          }
           Write-Host "产物齐全"
 
       - name: Package (7z)
         shell: pwsh
         run: |
-          $name = "wxmon-qt-${{ steps.ver.outputs.version }}-win64"
-          # onefile 自身已是压缩包（zlib），7z 再压收益很小；仍统一打 7z 便于
-          # 保留 Release 资产命名约定。
-          7z a -t7z -mx=9 -mmt=on "$name.7z" ".\dist\wxmon-qt.exe" | Out-Null
-          $mb = (Get-Item "$name.7z").Length / 1MB
-          Write-Host ("archive: {0}  {1:N1} MB" -f "$name.7z", $mb)
-          "archive=$name.7z" >> $env:GITHUB_OUTPUT
+          $v = "${{ steps.ver.outputs.version }}"
+          $fast = "wxmon-qt-$v-win64.7z"           # 目录版：启动 ~2s（推荐）
+          $one = "wxmon-qt-$v-win64-single.7z"     # 单文件版：便携，启动慢
+          7z a -t7z -mx=9 -mmt=on "$fast" ".\dist\wxmon-qt\*" | Out-Null
+          7z a -t7z -mx=9 -mmt=on "$one" ".\dist-onefile\wxmon-qt.exe" | Out-Null
+          foreach ($f in @($fast, $one)) {
+            Write-Host ("archive: {0}  {1:N1} MB" -f $f, ((Get-Item $f).Length / 1MB))
+          }
+          "archive=$fast,$one" >> $env:GITHUB_OUTPUT
         id: pack
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v5
         with:
           name: wxmon-qt-win64
-          path: ${{ steps.pack.outputs.archive }}
+          path: |
+            wxmon-qt-*-win64.7z
+            wxmon-qt-*-win64-single.7z
           retention-days: 14
 
       - name: Create GitHub Release
@@ -99,10 +119,18 @@ jobs:
           body: |
             ## 群聊守护 v${{ steps.ver.outputs.version }}
 
-            Windows 10/11 x64 单文件版：下载 7z 解压得到 `wxmon-qt.exe`，双击即用（onefile）。
+            Windows 10/11 x64，两种包按需选：
 
-            首次启动会在同目录生成 `config/`，按需修改监控群与推送通道。
+            | 包 | 启动 | 适合 |
+            |---|---|---|
+            | `wxmon-qt-${{ steps.ver.outputs.version }}-win64.7z`（目录版） | **~2 秒** | 日常使用（推荐） |
+            | `wxmon-qt-${{ steps.ver.outputs.version }}-win64-single.7z`（单文件） | ~12 秒* | 拷给别人/临时运行 |
+
+            \* 单文件 exe 每次启动都要把 ~225 MB 解压到 %TEMP%，杀软逐文件扫描会拖到十几秒；
+            目录版只在首次解压一次，之后秒开。两者功能完全一致。
+
+            解压后双击 `wxmon-qt.exe`；首次启动会在同目录生成 `config/`。
             详细说明见 [README](https://github.com/${{ github.repository }}#readme)。
 
-            > 体积说明：单 exe 约 225 MB（PySide6 的 Chromium 内核占大头）。首次启动会在 %TEMP%
-            > 自解压约 1-2 秒，之后正常运行；已去掉 DevTools 资源、软件 OpenGL 回退和多语言包。
+            > 体积说明：PySide6 的 Chromium 内核占大头。已去掉 DevTools 资源、
+            > 软件 OpenGL 回退和多语言包；WebView 用无痕 profile，不落盘。

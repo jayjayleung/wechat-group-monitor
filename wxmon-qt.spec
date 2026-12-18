@@ -79,15 +79,20 @@ a = Analysis(
 _freed = 0.0
 
 def _should_drop_bin(name):
-    """a.binaries 条目：PyInstaller 6+ 是 5-tuple（name, path, ...）。"""
+    """a.binaries 条目：PyInstaller 6+ 是 5-tuple（name, path, ...）。
+
+    注意：Windows 上 TOC 里的路径是反斜杠（PySide6\\qml\\...），
+    统一转成正斜杠再比对，否则一条都匹配不上（实测目录版会胖 130MB）。
+    """
+    n = name.replace("\\", "/")
     for bad in ("PySide6/resources/qtwebengine_devtools_resources.debug.pak",
                 "PySide6/resources/qtwebengine_devtools_resources.pak",
                 "PySide6/opengl32sw.dll"):
-        if name.endswith(bad):
+        if n.endswith(bad):
             return True
-    if name.startswith("PySide6/qml/"):
+    if n.startswith("PySide6/qml/"):
         return True
-    if name.endswith(".qm") and not any(k in name for k in ("zh_CN", "zh_TW", "en")):
+    if n.endswith(".qm") and not any(k in n for k in ("zh_CN", "zh_TW", "en")):
         return True
     return False
 
@@ -103,29 +108,65 @@ _freed += sum(len(str(x)) for x in _orig_dat) // 1024
 
 pyz = PYZ(a.pure, a.zipped_data)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    exclude_binaries=False,
-    name='wxmon-qt',
-    debug=False,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=False,
-    disable_windowed_traceback=False,
-    icon='icon.ico',
-    version='version_info.txt',
-)
+# 两种产物：
+#   默认 onedir —— 启动快（实测 ~2s）。目录版首次解压一次即可，后续启动不再解包。
+#   WXMON_ONEFILE=1 —— 单文件 exe，便携，但每次启动都要把 ~225MB 自解压到 %TEMP%，
+#   实测稳定 12~13 秒（杀软逐文件扫描），只适合偶尔运行/拷给别人。
+_ONEFILE = os.environ.get("WXMON_ONEFILE") == "1"
 
-# onefile 产物就是一个 dist/wxmon-qt.exe。
-# 体积打印：PyInstaller 已经把 PYZ/二进制都 zlib 压缩进 exe，
-# 单文件 ~250-290MB（onedir 裁剪后 ~468MB 未压缩，压缩后正常这个量级）。
-import os as _os
-_exe = _os.path.join(DISTPATH, "wxmon-qt.exe")
-if _os.path.exists(_exe):
-    _mb = _os.path.getsize(_exe) / 1024 / 1024
-    print(f"[spec] onefile {os.path.basename(_exe)}: {_mb:.1f} MB")
+if _ONEFILE:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        exclude_binaries=False,
+        name='wxmon-qt',
+        debug=False,
+        strip=False,
+        upx=False,
+        upx_exclude=[],
+        runtime_tmpdir=None,
+        console=False,
+        disable_windowed_traceback=False,
+        icon='icon.ico',
+        version='version_info.txt',
+    )
+    import os as _os
+    _exe = _os.path.join(DISTPATH, "wxmon-qt.exe")
+    if _os.path.exists(_exe):
+        print(f"[spec] onefile {_exe}: {_os.path.getsize(_exe) / 1024 / 1024:.1f} MB")
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name='wxmon-qt',
+        debug=False,
+        strip=False,
+        upx=False,
+        console=False,
+        disable_windowed_traceback=False,
+        icon='icon.ico',
+        version='version_info.txt',
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        name='wxmon-qt',
+    )
+    import os as _os
+    _dir = _os.path.join(DISTPATH, "wxmon-qt")
+    if _os.path.isdir(_dir):
+        _total = 0
+        for _root, _dirs, _files in _os.walk(_dir):
+            for _f in _files:
+                try:
+                    _total += _os.path.getsize(_os.path.join(_root, _f))
+                except OSError:
+                    pass
+        print(f"[spec] onedir {_dir}: {_total / 1024 / 1024:.1f} MB")
