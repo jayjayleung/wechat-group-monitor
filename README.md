@@ -26,7 +26,9 @@
 ```
 
 > **下载**：[最新 Release（Windows 免安装包）](https://github.com/jayjayleung/wechat-group-monitor/releases/latest)
-> —— 下载 `.7z` 解压后双击 `wxmon-qt.exe` 即用；首次运行会自动生成 `config/config.yaml`。
+> —— 两种任选：`wxmon-qt-x.y.z-win64.exe` **纯 exe，下载即双击**（每次启动自解压，约 12 秒）；
+> `wxmon-qt-x.y.z-win64.7z` 目录版（解压一次，启动约 2 秒，推荐日常用）。
+> 首次运行会自动生成 `config/config.yaml`。更新内容见 [CHANGELOG](CHANGELOG.md)。
 >
 > 源码运行见下方「3. 快速开始」。
 

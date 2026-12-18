@@ -84,19 +84,27 @@ jobs:
           }
           Write-Host "产物齐全"
 
-      - name: Package (7z)
+      - name: Package (7z for onedir, raw exe for onefile)
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           $fast = "wxmon-qt-$v-win64.7z"           # 目录版：启动 ~2s（推荐）
-          $one = "wxmon-qt-$v-win64-single.7z"     # 单文件版：便携，启动慢
+          $one = "wxmon-qt-$v-win64.exe"           # 单文件版：纯 exe 直接下载，不套 7z
           7z a -t7z -mx=9 -mmt=on "$fast" ".\dist\wxmon-qt\*" | Out-Null
-          7z a -t7z -mx=9 -mmt=on "$one" ".\dist-onefile\wxmon-qt.exe" | Out-Null
+          Copy-Item ".\dist-onefile\wxmon-qt.exe" $one -Force
           foreach ($f in @($fast, $one)) {
-            Write-Host ("archive: {0}  {1:N1} MB" -f $f, ((Get-Item $f).Length / 1MB))
+            Write-Host ("asset: {0}  {1:N1} MB" -f $f, ((Get-Item $f).Length / 1MB))
           }
           "archive=$fast,$one" >> $env:GITHUB_OUTPUT
         id: pack
+
+      - name: Build release notes
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          python scripts\release_notes.py $v release_notes.md
+          Write-Host "---- release_notes.md (head) ----"
+          Get-Content release_notes.md -TotalCount 12
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v5
@@ -104,7 +112,7 @@ jobs:
           name: wxmon-qt-win64
           path: |
             wxmon-qt-*-win64.7z
-            wxmon-qt-*-win64-single.7z
+            wxmon-qt-*-win64.exe
           retention-days: 14
 
       - name: Create GitHub Release
@@ -116,21 +124,4 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-          body: |
-            ## 群聊守护 v${{ steps.ver.outputs.version }}
-
-            Windows 10/11 x64，两种包按需选：
-
-            | 包 | 启动 | 适合 |
-            |---|---|---|
-            | `wxmon-qt-${{ steps.ver.outputs.version }}-win64.7z`（目录版） | **~2 秒** | 日常使用（推荐） |
-            | `wxmon-qt-${{ steps.ver.outputs.version }}-win64-single.7z`（单文件） | ~12 秒* | 拷给别人/临时运行 |
-
-            \* 单文件 exe 每次启动都要把 ~225 MB 解压到 %TEMP%，杀软逐文件扫描会拖到十几秒；
-            目录版只在首次解压一次，之后秒开。两者功能完全一致。
-
-            解压后双击 `wxmon-qt.exe`；首次启动会在同目录生成 `config/`。
-            详细说明见 [README](https://github.com/${{ github.repository }}#readme)。
-
-            > 体积说明：PySide6 的 Chromium 内核占大头。已去掉 DevTools 资源、
-            > 软件 OpenGL 回退和多语言包；WebView 用无痕 profile，不落盘。
+          body_path: release_notes.md
