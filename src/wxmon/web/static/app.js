@@ -1520,6 +1520,8 @@
       if (changed || !document.querySelector('#roomList .room-item')) {
         renderRooms();
       }
+      // 通知中心的「需要关注」用的是 rooms.exits_24h，群数据变了要跟着重画
+      if (changed && state.page === 'notify') renderNotifyPage();
     } catch (e) {
       state.loadingRooms = false;
       renderRooms();
@@ -1536,6 +1538,10 @@
       state.error = s.error;
       // 跟随系统：状态里带着 Windows 当前主题，变了就跟着换
       if (themePref() === 'system') applyTheme('system', false);
+      // 通知中心是纯统计页：状态一刷新就重画，否则数字永远停在进页面那一刻
+      // （loadStatus 每 30 秒一次、每条事件后 1.2 秒合并一次）
+      if (state.page === 'notify') renderNotifyPage();
+      if (state.page === 'account') renderAccountPage();
 
       renderStats();
 
@@ -1999,6 +2005,50 @@
     loadEvents(true);
   }
 
+  // 两个开关抽成函数：顶部工具栏、通知中心、设置页都调它，
+  // 谁调用谁负责在 await 之后刷新自己的界面。
+  async function toggleNotify() {
+    return withBusy($('btnNotify'), async () => {
+      const want = !state.notifyEnabled;
+      state.notifyEnabled = want;
+      $('btnNotify').className = 'switch' + (want ? ' on' : '');
+      try {
+        const r = await api('/api/notify?on=' + (want ? 1 : 0));
+        state.notifyEnabled = r.enabled;
+        const b = $('btnNotify');
+        b.className = 'switch' + (r.enabled ? ' on' : '');
+        b.setAttribute('aria-checked', String(r.enabled));
+        toast(r.enabled ? '外部推送已开启' : '外部推送已暂停', 'ok');
+      } catch (err) {
+        state.notifyEnabled = !want;      // 回滚
+        $('btnNotify').className = 'switch' + (!want ? ' on' : '');
+        throw err;
+      }
+    }, { errText: '告警开关切换失败' });
+  }
+
+  async function toggleRecall() {
+    return withBusy($('btnRecall'), async () => {
+      const want = !state.recallMonitoring;
+      state.recallMonitoring = want;
+      $('btnRecall').className = 'switch' + (want ? ' on' : '');
+      try {
+        const r = await api('/api/recall?on=' + (want ? 1 : 0));
+        state.recallMonitoring = !!r.enabled;
+        const b = $('btnRecall');
+        b.className = 'switch' + (state.recallMonitoring ? ' on' : '');
+        b.setAttribute('aria-checked', String(state.recallMonitoring));
+        toast(state.recallMonitoring
+          ? (r.saved ? '撤回监听已开启，开始缓冲原文' : '撤回监听已开启（配置未持久化）')
+          : (r.saved ? '撤回监听已关闭，不再记录撤回' : '撤回监听已关闭'), 'ok');
+      } catch (err) {
+        state.recallMonitoring = !want;
+        $('btnRecall').className = 'switch' + (!want ? ' on' : '');
+        throw err;
+      }
+    }, { errText: '撤回监控切换失败' });
+  }
+
   function bind() {
     // 微信断开/重连（在连接状态 pill 里的那个旋转图标）
     const wxRe = $('wxReconnect');
@@ -2123,44 +2173,8 @@
     }, { errText: '刷新失败' });
 
     // 开关：乐观切换 + 失败回滚 + 期间禁用
-    $('btnNotify').onclick = () => withBusy($('btnNotify'), async () => {
-      const want = !state.notifyEnabled;
-      state.notifyEnabled = want;
-      $('btnNotify').className = 'switch' + (want ? ' on' : '');
-      try {
-        const r = await api('/api/notify?on=' + (want ? 1 : 0));
-        state.notifyEnabled = r.enabled;
-        const b = $('btnNotify');
-        b.className = 'switch' + (r.enabled ? ' on' : '');
-        b.setAttribute('aria-checked', String(r.enabled));
-        toast(r.enabled ? '外部推送已开启' : '外部推送已暂停', 'ok');
-      } catch (err) {
-        // 回滚
-        state.notifyEnabled = !want;
-        $('btnNotify').className = 'switch' + (!want ? ' on' : '');
-        throw err;
-      }
-    }, { errText: '告警开关切换失败' });
-
-    $('btnRecall').onclick = () => withBusy($('btnRecall'), async () => {
-      const want = !state.recallMonitoring;
-      state.recallMonitoring = want;
-      $('btnRecall').className = 'switch' + (want ? ' on' : '');
-      try {
-        const r = await api('/api/recall?on=' + (want ? 1 : 0));
-        state.recallMonitoring = !!r.enabled;
-        const b = $('btnRecall');
-        b.className = 'switch' + (state.recallMonitoring ? ' on' : '');
-        b.setAttribute('aria-checked', String(state.recallMonitoring));
-        toast(state.recallMonitoring
-          ? (r.saved ? '撤回监听已开启，开始缓冲原文' : '撤回监听已开启（配置未持久化）')
-          : (r.saved ? '撤回监听已关闭，不再记录撤回' : '撤回监听已关闭'), 'ok');
-      } catch (err) {
-        state.recallMonitoring = !want;
-        $('btnRecall').className = 'switch' + (!want ? ' on' : '');
-        throw err;
-      }
-    }, { errText: '撤回监控切换失败' });
+    $('btnNotify').onclick = toggleNotify;
+    $('btnRecall').onclick = toggleRecall;
 
     // 侧栏「只看今日有事件」筛选
     const rfb = $('btnRoomFilter');
@@ -2662,6 +2676,11 @@ function switchPage(page, navBtn) {
   live.hidden = true;
   gen.hidden = false;
   renderPage(page, gen);
+  // 统计类页面：进页面时顺手拉一次最新数据（不阻塞渲染；数据回来会重画本页）
+  if (page === 'notify' || page === 'account') {
+    loadStatus();
+    loadRooms();
+  }
 }
 
 function renderPage(page, host) {
@@ -2967,6 +2986,7 @@ function renderNotifyPage() {
   actions.innerHTML = '';
 
   const s = state.stats || {};
+  const st = state.status || {};
   const ba = s.by_action_today || {};
   const rows = [
     ['主动退群', 'leave', ba.leave || 0, 'var(--orange)'],
@@ -3045,7 +3065,8 @@ function renderNotifyPage() {
                   role="switch" aria-checked="${state.recallMonitoring}" aria-label="撤回消息监控"><i></i></button>
         </div>
         <p class="nt-hint" style="margin-top:10px">
-          推送通道由 <code>config.yaml</code> 的 <code>notify.channels</code> 配置（当前需在配置文件中维护）。
+          推送通道在 <code>config.yaml</code> 的 <code>notify.channels</code> 里配置
+          ${st.notify_channels ? `（当前 ${st.notify_channels} 个通道）` : '（当前未配置通道，事件只记录不推送）'}。
         </p>
       </div>
     </div>`;
@@ -3067,9 +3088,15 @@ function renderNotifyPage() {
   });
 
   const nn = document.getElementById('ntNotify');
-  if (nn) nn.onclick = () => document.getElementById('btnNotify').click();
+  if (nn) nn.onclick = async () => {
+    await toggleNotify();
+    if (state.page === 'notify') renderNotifyPage();   // 本页按钮跟着变，不用退出重进
+  };
   const nr = document.getElementById('ntRecall');
-  if (nr) nr.onclick = () => document.getElementById('btnRecall').click();
+  if (nr) nr.onclick = async () => {
+    await toggleRecall();
+    if (state.page === 'notify') renderNotifyPage();
+  };
 }
 
 /* ───────── 4. 软件设置 ───────── */

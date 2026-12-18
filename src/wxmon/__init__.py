@@ -2,7 +2,7 @@
 from .models import MemberEvent, SystemEvent, RoomState, LEAVE, KICK, SELF_LEAVE, JOIN
 from .parser import parse_system_message, normalize
 
-__version__ = "1.1.6"
+__version__ = "1.1.7"
 __all__ = [
     "MemberEvent", "SystemEvent", "RoomState",
     "LEAVE", "KICK", "SELF_LEAVE", "JOIN",

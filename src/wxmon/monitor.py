@@ -627,6 +627,8 @@ class Monitor:
             "login": login,
             "self_wxid": getattr(wx, "self_wxid", "") if wx else "",
             "notify_enabled": self._notify_enabled,
+            # 已配置的外部推送通道数（通知中心显示用；0 = 只记事件不推送）
+            "notify_channels": len(getattr(self.cfg.notify, "channels", None) or []),
             "started_at": self.started_at,
             "uptime": (time.time() - self.started_at) if self.started_at else 0,
             "last_poll_at": getattr(self, "last_poll_at", 0.0),
