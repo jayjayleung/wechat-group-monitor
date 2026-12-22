@@ -22,6 +22,8 @@ class FakeWx:
         self.self_wxid = "wxid_self"
         self.fail = False
         self.join_notices: dict = {}
+        self.admins: list = []
+        self.active_senders: dict = {}
 
     def get_members(self, roomid, retries=3):
         if self.fail:
@@ -33,6 +35,12 @@ class FakeWx:
 
     def last_message_ts(self, room_id, wxid, scan=3000):
         return getattr(self, "last_msg", {}).get((room_id, wxid))
+
+    def room_admins(self, room_id):
+        return list(self.admins)
+
+    def senders_between(self, room_id, since, until):
+        return dict(self.active_senders)
 
 
 ROOM = "111@chatroom"
@@ -120,6 +128,58 @@ def test_poll_leave_quiet_member_note(mon):
     mon.poll_once()
     ev = mon.store.recent_events()[0]
     assert ev["note"] and "更像主动退群" in ev["note"]
+
+
+def test_poll_leave_guesses_kick_operator(mon):
+    """退出窗口内只有某管理员发言 → 线索里给出疑似操作人（排除自己）。"""
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    now = time.time()
+    mon.wx.last_msg = {(ROOM, "wxid_b"): now - 180}
+    mon.wx.admins = [
+        {"wxid": "wxid_self", "name": "我自己", "role": "admin"},
+        {"wxid": "wxid_admin", "name": "管理员A", "role": "admin"},
+        {"wxid": "wxid_owner", "name": "群主", "role": "owner"},
+    ]
+    mon.wx.active_senders = {"wxid_self": now - 30, "wxid_admin": now - 60}
+    mon.poll_once()
+    ev = mon.store.recent_events()[0]
+    assert "疑似被移出" in ev["note"]
+    assert "疑似操作人：管理员A" in ev["note"]
+    assert "我自己" not in ev["note"]
+
+
+def test_parse_chatroom_members_flags():
+    """chat_room.ext_buffer protobuf：owner=0x19，admin 带 0x800 位。"""
+    from wxmon.wxclient_v4 import _parse_chatroom_members
+
+    def varint(n):
+        out = b""
+        while True:
+            b = n & 0x7F
+            n >>= 7
+            out += bytes([b | (0x80 if n else 0)])
+            if not n:
+                return out
+
+    def fb(num, data):
+        return varint((num << 3) | 2) + varint(len(data)) + data
+
+    def fv(num, val):
+        return varint(num << 3) + varint(val)
+
+    def member(wxid, name, flags):
+        return fb(1, wxid.encode()) + fb(2, name.encode()) + fv(3, flags)
+
+    raw = (fb(1, member("wxid_owner", "群主", 0x19))
+           + fb(1, member("wxid_admin", "管理员", 0x811))
+           + fb(1, member("wxid_plain", "普通成员", 0x01)))
+    ms = _parse_chatroom_members(raw)
+    assert [m["wxid"] for m in ms] == ["wxid_owner", "wxid_admin", "wxid_plain"]
+    assert ms[0]["flags"] == 0x19 and not (ms[0]["flags"] & 0x800)
+    assert ms[1]["flags"] & 0x800
+    assert ms[2]["name"] == "普通成员"
 
 
 def test_event_time_is_exact(mon):

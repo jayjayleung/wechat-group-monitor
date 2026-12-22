@@ -317,6 +317,84 @@ def _looks_like_member_change(text: str) -> bool:
     return any(k in text for k in _MEMBER_CHANGE_KW)
 
 
+def _pb_varint(buf: bytes, i: int) -> tuple[int, int]:
+    """读一个 protobuf varint，返回 (值, 新偏移)。"""
+    v = 0
+    shift = 0
+    n = len(buf)
+    while i < n:
+        b = buf[i]
+        i += 1
+        v |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return v, i
+        shift += 7
+        if shift > 70:
+            raise ValueError("varint too long")
+    raise ValueError("truncated varint")
+
+
+def _pb_fields(buf: bytes) -> list[tuple[int, int, object]]:
+    """极简 protobuf 字段解析（够解析 chat_room.ext_buffer 即可）。"""
+    i = 0
+    n = len(buf)
+    out: list[tuple[int, int, object]] = []
+    while i < n:
+        tag, i = _pb_varint(buf, i)
+        field, wire = tag >> 3, tag & 7
+        if wire == 0:
+            val, i = _pb_varint(buf, i)
+            out.append((field, wire, val))
+        elif wire == 2:
+            ln, i = _pb_varint(buf, i)
+            out.append((field, wire, buf[i:i + ln]))
+            i += ln
+        elif wire == 1:
+            out.append((field, wire, buf[i:i + 8]))
+            i += 8
+        elif wire == 5:
+            out.append((field, wire, buf[i:i + 4]))
+            i += 4
+        else:
+            break
+    return out
+
+
+def _parse_chatroom_members(raw: bytes) -> list[dict]:
+    """解析 chat_room.ext_buffer：返回 [{wxid, name, flags, inviter}]。
+
+    结构：顶层 repeated field 1 (length-delimited) = 每个成员；
+    成员内 field1=wxid, field2=群昵称, field3=flags, field4=邀请人。
+    解析失败返回空列表，调用方自行降级。
+    """
+    members: list[dict] = []
+    if not raw:
+        return members
+    try:
+        top = _pb_fields(raw)
+    except Exception:
+        return members
+    for f, w, v in top:
+        if f != 1 or w != 2 or not isinstance(v, (bytes, bytearray)):
+            continue
+        d: dict = {}
+        try:
+            for fi, wi, vi in _pb_fields(bytes(v)):
+                if fi == 1 and wi == 2:
+                    d["wxid"] = bytes(vi).decode("utf-8", "replace")
+                elif fi == 2 and wi == 2:
+                    d["name"] = bytes(vi).decode("utf-8", "replace")
+                elif fi == 3 and wi == 0:
+                    d["flags"] = int(vi)
+                elif fi == 4 and wi == 2:
+                    d["inviter"] = bytes(vi).decode("utf-8", "replace")
+        except Exception:
+            continue
+        if d.get("wxid"):
+            members.append(d)
+    return members
+
+
 class WxClientV4:
     """4.x：只读扫 key，之后所有数据从本地 SQLCipher 库读取。"""
 
@@ -1091,6 +1169,102 @@ class WxClientV4:
                 if text.startswith(prefix) or f'fromusername="{wxid}"' in text:
                     return float(ctime) if ctime else None
         return None
+
+    # ---------------- 群主 / 管理员 / 时段活跃发言人（疑似操作人旁证） ----------------
+    _ADMIN_FLAG = 0x800
+
+    def room_admins(self, room_id: str) -> list[dict]:
+        """群主 + 管理员列表：[{wxid, name, role}]。
+
+        chat_room.ext_buffer 是 protobuf，每个成员一条：
+          field1=wxid, field2=群昵称, field3=flags, field4=邀请人
+        flags & 0x800 为管理员（实测：群主 flags=0x19 不带该位，
+        需单独用 chat_room.owner 判定；三个管理员都是 0x801/0x811）。
+        """
+        if not room_id or not self.contact_db:
+            return []
+        cache = getattr(self, "_admins_cache", None)
+        if cache is None:
+            cache = self._admins_cache = {}
+        now = time.time()
+        hit = cache.get(room_id)
+        if hit and now - hit[0] < 120:
+            return [dict(x) for x in hit[1]]
+        out: list[dict] = []
+        try:
+            rows = self._query(
+                "SELECT owner, ext_buffer FROM chat_room WHERE username = ? LIMIT 1",
+                (room_id,))
+        except Exception:
+            rows = []
+        if rows:
+            owner = rows[0][0] or ""
+            raw = rows[0][1] or b""
+            if isinstance(raw, str):
+                raw = raw.encode()
+            for m in _parse_chatroom_members(raw):
+                wxid = m.get("wxid") or ""
+                if not wxid:
+                    continue
+                if wxid == owner:
+                    out.append({"wxid": wxid, "name": m.get("name") or wxid,
+                                "role": "owner"})
+                elif (m.get("flags") or 0) & self._ADMIN_FLAG:
+                    out.append({"wxid": wxid, "name": m.get("name") or wxid,
+                                "role": "admin"})
+        cache[room_id] = (now, out)
+        return [dict(x) for x in out]
+
+    def senders_between(self, room_id: str, since: float,
+                        until: float) -> dict[str, float]:
+        """(since, until] 内发过言的成员 -> 最后一条文字消息时间戳。
+
+        用 real_sender_id 映射 Name2Id.rowid 拿 wxid，不依赖消息文本前缀
+        （好友发的消息文本里没有 "wxid:" 前缀，前缀解析会漏）。
+        """
+        if not room_id or not self.db_dir:
+            return {}
+        table = "Msg_" + hashlib.md5(room_id.encode()).hexdigest()
+        out: dict[str, float] = {}
+        for p in sorted((self.db_dir / "message").glob("message_*.db"), reverse=True):
+            if self._msg_db_rel(p) is None:
+                continue
+            conn = self._msg_conn(p)
+            if conn is None:
+                continue
+            rows = []
+            try:
+                has = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,)).fetchone()
+                if has:
+                    id2name = {r[0]: r[1] for r in conn.execute(
+                        "SELECT rowid, user_name FROM Name2Id").fetchall()}
+                    rows = conn.execute(
+                        f'SELECT create_time, real_sender_id, message_content, '
+                        f'WCDB_CT_message_content FROM "{table}" '
+                        f'WHERE local_type=1 AND create_time > ? AND create_time <= ? '
+                        f'ORDER BY create_time', (int(since), int(until))).fetchall()
+                    for ctime, sid, content, ctype in rows:
+                        who = id2name.get(sid) or ""
+                        if not who:
+                            try:
+                                text = (_decode_msg_content(content, int(ctype or 0))
+                                        if content else "")
+                            except Exception:
+                                text = ""
+                            m = re.match(r"^([A-Za-z0-9_@.\-]+):", text)
+                            who = m.group(1) if m else ""
+                        if who and ctime and (who not in out or float(ctime) > out[who]):
+                            out[who] = float(ctime)
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        return out
 
     def _backfill_recent(self, watermarks: dict[tuple, int]) -> None:
         """启动时补报最近一段时间内的系统消息（撤回 / 成员变动）。

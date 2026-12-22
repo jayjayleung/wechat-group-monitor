@@ -3,6 +3,16 @@
 版本号与 [Releases](https://github.com/jayjayleung/wechat-group-monitor/releases) 一致；
 发布时由 `scripts/release_notes.py` 自动把对应小节写进 Release 页面。
 
+## v1.1.12
+
+### 新功能
+- 退群事件的「疑似操作人」线索：轮询发现有人退群且其退出前仍在发言时，
+  自动解码 `chat_room.ext_buffer` 得到群主/管理员名单，再查退群者最后发言
+  到发现退群之间有哪些管理员发过言，取最近发言的那位写入线索：
+  「疑似操作人：xxx（管理员，退出时段内仍有发言）」
+- 排除本账号自己（自己踢人会直接收到系统消息，不走轮询 diff）
+- 仅作线索展示，措辞保持「疑似」，不冒充确定结论
+
 ## v1.1.11
 
 ### 修复

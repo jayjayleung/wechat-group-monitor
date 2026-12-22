@@ -509,6 +509,7 @@ class Monitor:
     _ACTIVITY_GAP_QUERY = None
     _SELF_LEAVE_GAP = 3600.0        # > 1 小时视为像主动退群
     _KICK_GAP = 600.0              # < 10 分钟视为像被踢
+    _SUSPECT_MAX_GAP = 1800.0      # 30 分钟内退出的才尝试推断疑似操作人
 
     def _record_activity_gap(self, room_id: str, wxid: Optional[str],
                              name: str) -> None:
@@ -531,11 +532,60 @@ class Monitor:
             hint = f"退出前 {int(gap // 3600)} 小时无发言，更像主动退群"
         else:
             hint = f"最后发言距退出 {int(gap // 60)} 分钟，无法判断"
+
+        # 疑似操作人：退出只可能由群主/管理员发起。若退群者最后发言之后、
+        # 到本次轮询发现为止，有群主/管理员发过言，则把最近发言的那位
+        # 列为「疑似操作人」（只作线索，不下结论）。
+        suspect = self._guess_kick_operator(room_id, wxid, float(last), gap)
+        if suspect:
+            hint += suspect
         try:
             self.store.set_event_note_by(room_id, wxid, hint)
         except Exception:
             log.debug("写入退出方式旁证失败", exc_info=True)
         log.info("[%s] %s 退出方式旁证：%s", room_id, name, hint)
+
+    def _guess_kick_operator(self, room_id: str, wxid: str,
+                             last_ts: float, gap: float) -> str:
+        """按「退出窗口内谁在发言」推断疑似操作人，返回追加的说明文本。"""
+        if gap > self._SUSPECT_MAX_GAP or gap > self._SELF_LEAVE_GAP:
+            return ""
+        wx = self.wx
+        if wx is None or not hasattr(wx, "room_admins") or not hasattr(wx, "senders_between"):
+            return ""
+        try:
+            admins = wx.room_admins(room_id) or []
+            if not admins:
+                return ""
+            now = time.time()
+            senders = wx.senders_between(room_id, last_ts, now) or {}
+            # 排除本账号自己：自己若踢人，客户端会直接落「你将 X 移出了群聊」，
+            # 不会走到轮询 diff；而且自己的发言会把真正的管理员盖掉。
+            self_id = getattr(wx, "self_wxid", "") or ""
+            if not self_id and hasattr(wx, "_my_wxid"):
+                try:
+                    self_id = wx._my_wxid() or ""
+                except Exception:
+                    self_id = ""
+            cands = []
+            for a in admins:
+                w = a.get("wxid")
+                if not w or w == wxid or (self_id and w == self_id):
+                    continue
+                ts = senders.get(w)
+                if ts:
+                    cands.append((ts, a))
+            if not cands:
+                return ""
+            cands.sort(key=lambda x: -x[0])
+            _ts, a = cands[0]
+            role = "群主" if a.get("role") == "owner" else "管理员"
+            name = a.get("name") or a.get("wxid") or "?"
+            extra = f"（另有 {len(cands) - 1} 名管理员同时段发言）" if len(cands) > 1 else ""
+            return f"；疑似操作人：{name}（{role}，退出时段内仍有发言）{extra}"
+        except Exception:
+            log.debug("推断疑似操作人失败", exc_info=True)
+            return ""
 
     # ---------------- 成员档案缓存（微信号 / 头像 md5） ----------------
     def _cache_profiles(self, room_id: str, members: dict[str, str]) -> None:
