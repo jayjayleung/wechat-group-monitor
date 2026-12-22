@@ -494,11 +494,48 @@ class Monitor:
             for w, n in gone:
                 count += int(self._emit(rid, rname, LEAVE, w, n, source="poll",
                                         dedup_window=win, ts_exact=False))
+                self._record_activity_gap(rid, w, n)
             if not self.cfg.monitor.only_exit:
                 for w, n in came:
                     count += int(self._emit_join(rid, rname, w, n, source="poll",
                                                  dedup_window=win))
         return count
+
+    # 退出方式的旁证：微信 4.x 不存「X 被移出群聊」，踢人只能靠比对发现，
+    # 于是「主动退群 / 被踢」在数据上无法直接区分。但可以看旁证：
+    #   · 主动退群：退出前是「收尾」姿态，最后发言往往早于退出几十分钟以上
+    #   · 被踢：通常是吵架/刷屏中被管理员处理，最后发言离退出只有几分钟
+    # 于是记录「最后发言 → 发现退出」的间隔，作为 hint 展示，绝不写成结论。
+    _ACTIVITY_GAP_QUERY = None
+    _SELF_LEAVE_GAP = 3600.0        # > 1 小时视为像主动退群
+    _KICK_GAP = 600.0              # < 10 分钟视为像被踢
+
+    def _record_activity_gap(self, room_id: str, wxid: Optional[str],
+                             name: str) -> None:
+        if not wxid or self.wx is None:
+            return
+        getter = getattr(self.wx, "last_message_ts", None)
+        if getter is None:
+            return
+        try:
+            last = getter(room_id, wxid)
+        except Exception:
+            return
+        if not last:
+            return
+        gap = max(0.0, time.time() - float(last))
+        hint = ""
+        if gap < self._KICK_GAP:
+            hint = f"退出前 {int(gap // 60)} 分钟还在发言，疑似被移出"
+        elif gap > self._SELF_LEAVE_GAP:
+            hint = f"退出前 {int(gap // 3600)} 小时无发言，更像主动退群"
+        else:
+            hint = f"最后发言距退出 {int(gap // 60)} 分钟，无法判断"
+        try:
+            self.store.set_event_note_by(room_id, wxid, hint)
+        except Exception:
+            log.debug("写入退出方式旁证失败", exc_info=True)
+        log.info("[%s] %s 退出方式旁证：%s", room_id, name, hint)
 
     # ---------------- 成员档案缓存（微信号 / 头像 md5） ----------------
     def _cache_profiles(self, room_id: str, members: dict[str, str]) -> None:

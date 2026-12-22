@@ -1049,6 +1049,49 @@ class WxClientV4:
         cache[cache_key] = found
         return found
 
+    def last_message_ts(self, room_id: str, wxid: str,
+                        scan: int = 3000) -> Optional[float]:
+        """某人最近一条发言的时间戳（退出方式旁证用）。
+
+        微信 4.x 不记录「谁把人踢了」，只能从行为推断：
+        被踢的人通常是吵架/刷屏中突然消失，主动退群的人往往早已安静。
+        所以这里只取事实（最后发言时间），由上层给出「疑似」措辞。
+
+        每次查最近 scan 条并按 wxid 前缀过滤，未命中再往前翻一页。
+        """
+        if not room_id or not wxid or not self.db_dir:
+            return None
+        table = "Msg_" + hashlib.md5(room_id.encode()).hexdigest()
+        prefix = wxid + ":"
+        for p in sorted((self.db_dir / "message").glob("message_*.db"), reverse=True):
+            if self._msg_db_rel(p) is None:
+                continue
+            conn = self._msg_conn(p)
+            if conn is None:
+                continue
+            try:
+                rows = conn.execute(
+                    f'SELECT create_time, message_content, WCDB_CT_message_content '
+                    f'FROM "{table}" WHERE local_type=1 '
+                    f'ORDER BY create_time DESC LIMIT ?', (int(scan),)).fetchall()
+            except Exception:
+                rows = []
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            for ctime, content, ctype in rows:
+                try:
+                    text = (_decode_msg_content(content, int(ctype or 0))
+                            if content else "")
+                except Exception:
+                    continue
+                # 文本消息形如 "wxid_xxx: 内容"；也有只存内容的表
+                if text.startswith(prefix) or f'fromusername="{wxid}"' in text:
+                    return float(ctime) if ctime else None
+        return None
+
     def _backfill_recent(self, watermarks: dict[tuple, int]) -> None:
         """启动时补报最近一段时间内的系统消息（撤回 / 成员变动）。
 

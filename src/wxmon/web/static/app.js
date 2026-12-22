@@ -7,6 +7,16 @@
     leave: '主动退群', kick: '被移出群聊', join: '加入群聊',
     recall: '撤回消息', self_leave: '账号被退群', unknown: '其他',
   };
+  // 真实标签：poll/startup 来的「成员变少」diff 不到「主动退还是被移出」
+  // （微信 4.x 根本不存「X 被移出群聊」系统消息），一律标成「主动退群」是错的 ——
+  // 实测用户就被误导过。ts_exact=0（检测时间）时按「退群（可能被移出）」显示；
+  // ts_exact=1（来自真实系统消息）才保留「主动退群 / 被移出群聊」。
+  function evLabel(ev) {
+    const a = ev.action;
+    if (a === 'kick') return '被移出群聊';
+    if (a === 'leave') return ev.ts_exact === 0 ? '退群（可能被移出）' : '主动退群';
+    return LABEL[a] || a;
+  }
   const ACCENT = {
     leave: 'var(--orange)', kick: 'var(--red)', join: 'var(--green)',
     recall: 'var(--purple)', self_leave: 'var(--orange)', unknown: 'var(--text-3)',
@@ -782,7 +792,7 @@
       <div class="item-main">
         <div class="line1">
           <span class="who">${esc(ev.name || '未知')}</span>
-          <span class="tag ${act}">${LABEL[act] || act}</span>
+          <span class="tag ${act}">${evLabel(ev)}</span>
           ${aliasHTML(ev)}
         </div>
         <div class="line2">
@@ -1104,7 +1114,7 @@
     const roomDisp = roomDisplayName(ev.room_name, ev.room_id);
     const fields = [];
     fields.push(['tag', '事件类型',
-      `<span class="tag ${act}">${LABEL[act] || act}</span>`]);
+      `<span class="tag ${act}">${evLabel(ev)}</span>`]);
     fields.push(['users', '所属群聊', esc(roomDisp.name)]);
     if (ev.alias) fields.push(['at', '微信号', `<code>${esc(ev.alias)}</code>`]);
     else fields.push(['at', '微信号', '<span style="color:var(--text-3)">未获取到</span>']);
@@ -1145,6 +1155,9 @@
         ? '<span class="ts-note">成员列表比对发现，实际发生时间不可知</span>'
         : '')]);
     if (SRC[ev.source]) fields.push(['zap', '来源', esc(SRC[ev.source])]);
+    // 退出方式旁证（如「退出前 4 分钟还在发言，疑似被移出」）：
+    // 有就显示，没有就不显示；绝不写成结论
+    if (ev.note) fields.push(['zap', '线索', esc(ev.note)]);
 
     const ICONS = {
       tag: '<path d="M20.6 13.4 12 22 2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.2"/>',
@@ -1204,7 +1217,15 @@
     }
     if (act === 'join') return `${who} 加入了「${roomName}」。`;
     if (act === 'kick') return `${who} 被移出「${roomName}」${ev.operator ? `（操作人：${ev.operator}）` : ''}。`;
-    if (act === 'leave') return `${who} 主动退出了「${roomName}」。`;
+    if (act === 'leave') {
+      // 补报/轮询来的退群无法区分主动还是被移出（微信不存那条消息），
+      // 有旁证（note）就带上，措辞保持「可能」
+      if (ev.ts_exact === 0) {
+        return `${who} 退出了「${roomName}」（可能被移出）`
+          + `${ev.note ? `，${ev.note}` : ''}。`;
+      }
+      return `${who} 主动退出了「${roomName}」。`;
+    }
     if (act === 'self_leave') return `监控账号已被退出「${roomName}」。`;
     return `${who} 在「${roomName}」发生${label}。`;
   }

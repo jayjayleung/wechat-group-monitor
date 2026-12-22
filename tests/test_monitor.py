@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -29,6 +30,9 @@ class FakeWx:
 
     def find_join_notice(self, room_id, name, since=None):
         return self.join_notices.get((room_id, name))
+
+    def last_message_ts(self, room_id, wxid, scan=3000):
+        return getattr(self, "last_msg", {}).get((room_id, wxid))
 
 
 ROOM = "111@chatroom"
@@ -93,6 +97,29 @@ def test_poll_detects_leave(mon):
     assert evs[0]["source"] == "poll"
     # 轮询只能知道「发现少了一个人」，时间是检测时刻，不是发生时刻
     assert evs[0]["ts_exact"] == 0
+
+
+def test_poll_leave_records_activity_gap(mon):
+    """退出前几分钟还在发言 → 写一条「疑似被移出」旁证；不篡改 action。"""
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon.wx.last_msg = {(ROOM, "wxid_b"): time.time() - 120}   # 2 分钟前还在说话
+    assert mon.poll_once() == 1
+    ev = mon.store.recent_events()[0]
+    assert ev["action"] == LEAVE
+    assert ev["note"] and "疑似被移出" in ev["note"]
+
+
+def test_poll_leave_quiet_member_note(mon):
+    """退出前几小时没发言 → 更像主动退群。"""
+    mon.wx.members[ROOM] = {"wxid_a": "张三", "wxid_b": "李四"}
+    mon.poll_once()
+    mon.wx.members[ROOM] = {"wxid_a": "张三"}
+    mon.wx.last_msg = {(ROOM, "wxid_b"): time.time() - 3 * 3600}
+    mon.poll_once()
+    ev = mon.store.recent_events()[0]
+    assert ev["note"] and "更像主动退群" in ev["note"]
 
 
 def test_event_time_is_exact(mon):

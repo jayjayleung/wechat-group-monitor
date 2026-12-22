@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS events (
     source     TEXT,
     resolved   INTEGER DEFAULT 0,
     msg_id     TEXT,
-    ts_exact   INTEGER DEFAULT 1
+    ts_exact   INTEGER DEFAULT 1,
+    note       TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
@@ -109,6 +110,13 @@ class Store:
                     self._conn.execute(
                         "ALTER TABLE events ADD COLUMN ts_exact INTEGER DEFAULT 1")
                     log.info("events 表已补 ts_exact 列（区分发生时间/检测时间）")
+            except Exception:
+                pass
+            try:
+                ecols = [r[1] for r in self._conn.execute("PRAGMA table_info(events)")]
+                if "note" not in ecols:
+                    # 补充说明：退出方式旁证等「不是结论的线索」
+                    self._conn.execute("ALTER TABLE events ADD COLUMN note TEXT")
             except Exception:
                 pass
             # 同一条源消息只记一次事件。回溯补报会反复读到同一批老消息，
@@ -294,6 +302,26 @@ class Store:
                 (room_id, action, lo, hi, wxid or "", name or ""),
             ).fetchone()
         return row is not None
+
+    def set_event_note_by(self, room_id: str, wxid: str, note: str) -> int:
+        """给最近一条该成员的未标注事件补 note（退出方式旁证等）。
+
+        只改已有事件，不新建：旁证必须在事件存在的前提下才有意义。
+        返回被改的行数。
+        """
+        if not room_id or not wxid or not note:
+            return 0
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM events WHERE room_id=? AND wxid=? "
+                "AND action IN ('leave','kick') ORDER BY id DESC LIMIT 1",
+                (room_id, wxid)).fetchone()
+            if row is None:
+                return 0
+            self._conn.execute(
+                "UPDATE events SET note=? WHERE id=?", (note, row["id"]))
+            self._conn.commit()
+            return 1
 
     def seen_recently(self, room_id: str, wxid: Optional[str], name: str,
                       action: str, window: float, extra: Optional[str] = None) -> bool:
