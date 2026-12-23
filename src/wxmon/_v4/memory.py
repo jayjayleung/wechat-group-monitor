@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import ctypes.wintypes as wt
+import logging
 import os
 import subprocess
 import time
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 IS_WINDOWS = os.name == "nt"
+log = logging.getLogger("wxmon.mem")
 
 PROCESS_QUERY_INFORMATION = 0x0400
 PROCESS_VM_READ = 0x0010
@@ -80,6 +82,7 @@ class Region:
 # 而 /api/status 每 5 秒轮询一次。
 _PROC_CACHE: list | None = None
 _PROC_CACHE_AT: float = 0.0
+_LAST_SNAPSHOT_TOTAL = 0
 
 
 def is_admin() -> bool:
@@ -118,6 +121,80 @@ def _list_weixin_processes_uncached() -> list[ProcessInfo]:
     if not IS_WINDOWS:
         return []
     processes: list[ProcessInfo] = []
+
+    # 0) 首选 CreateToolhelp32Snapshot：只枚举进程名，不需要 OpenProcess
+    #    也不依赖 psapi / 管道。打包版里 EnumProcesses + OpenProcess 组合
+    #    曾出现误判为空（界面显示「微信未登录」），快照方式最稳。
+    def _via_snapshot() -> list[ProcessInfo]:
+        global _LAST_SNAPSHOT_TOTAL
+        TH32CS_SNAPPROCESS = 0x00000002
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wt.DWORD),
+                ("cntUsage", wt.DWORD),
+                ("th32ProcessID", wt.DWORD),
+                ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                ("th32ModuleID", wt.DWORD),
+                ("cntThreads", wt.DWORD),
+                ("th32ParentProcessID", wt.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wt.DWORD),
+                ("szExeFile", wt.WCHAR * 260),
+            ]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateToolhelp32Snapshot.argtypes = (wt.DWORD, wt.DWORD)
+        k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+        k32.Process32FirstW.argtypes = (wt.HANDLE, ctypes.POINTER(PROCESSENTRY32W))
+        k32.Process32FirstW.restype = wt.BOOL
+        k32.Process32NextW.argtypes = (wt.HANDLE, ctypes.POINTER(PROCESSENTRY32W))
+        k32.Process32NextW.restype = wt.BOOL
+        k32.CloseHandle.argtypes = (wt.HANDLE,)
+        k32.CloseHandle.restype = wt.BOOL
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            log.debug("snapshot handle invalid: %r last_error=%s",
+                      snap, ctypes.get_last_error())
+            return []
+        found: list[ProcessInfo] = []
+        total = 0
+        sample: list[str] = []
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                total += 1
+                if len(sample) < 5:
+                    sample.append(entry.szExeFile)
+                if entry.szExeFile.lower() == "weixin.exe":
+                    pid = int(entry.th32ProcessID)
+                    found.append(ProcessInfo(pid, _process_memory_kb(pid)))
+                ok = k32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            k32.CloseHandle(snap)
+        log.debug("snapshot total=%d found=%d sample=%r", total, len(found), sample)
+        _LAST_SNAPSHOT_TOTAL = total
+        return found
+
+    try:
+        snap_procs = _via_snapshot()
+        log.debug("toolhelp snapshot weixin processes=%d", len(snap_procs))
+        if snap_procs:
+            snap_procs.sort(key=lambda item: item.memory_kb, reverse=True)
+            return snap_procs
+        # 进程视图被限制（例如被沙箱/作业对象过滤，总数只有几十个）时，
+        # 后面的 tasklist/WMI 兜底同样看不到高完整性进程，还会每次拖慢
+        # 几百毫秒，直接返回空让调用方走数据库活跃度判定。
+        if 0 < _LAST_SNAPSHOT_TOTAL < 150:
+            log.debug("process view is limited (total=%d) -> skip other fallbacks",
+                      _LAST_SNAPSHOT_TOTAL)
+            return []
+    except Exception as e:
+        log.debug("toolhelp snapshot failed: %r", e)
+
     # 1) 先用 EnumProcesses 拿全量 PID
     try:
         psapi = ctypes.WinDLL("psapi")
@@ -128,34 +205,75 @@ def _list_weixin_processes_uncached() -> list[ProcessInfo]:
         # 简化：用 psapi 的 EnumProcesses
         ok = psapi.EnumProcesses(buf, ctypes.sizeof(buf), ctypes.byref(size_needed))
         if not ok:
-            return []
-        pids = [buf[i] for i in range(size_needed.value // 4)]
-        # 查每个 PID 的名字
-        for pid in pids:
-            if pid == 0:
-                continue
-            name = _process_name_by_pid(pid)
-            if name and name.lower() == "weixin.exe":
-                mem = _process_memory_kb(pid)
-                processes.append(ProcessInfo(pid, mem))
-    except Exception:
+            raise RuntimeError("EnumProcesses failed")
+        else:
+            pids = [buf[i] for i in range(size_needed.value // 4)]
+            sample_names: list[str] = []
+            # 查每个 PID 的名字
+            for pid in pids:
+                if pid == 0:
+                    continue
+                name = _process_name_by_pid(pid)
+                if name and len(sample_names) < 5:
+                    sample_names.append(name)
+                if name and name.lower() == "weixin.exe":
+                    mem = _process_memory_kb(pid)
+                    processes.append(ProcessInfo(pid, mem))
+            log.debug("EnumProcesses pids=%d weixin=%d sample_names=%r",
+                      len(pids), len(processes), sample_names)
+    except Exception as e:
         # EnumProcesses 失败时 fallback 到 tasklist
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        result = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq Weixin.exe", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, errors="replace",
-            encoding="mbcs" if IS_WINDOWS else "utf-8",
-            creationflags=creationflags)
-        for row in csv.reader(result.stdout.splitlines()):
-            if len(row) < 5 or not row[0].lower().startswith("weixin"):
-                continue
-            try:
-                pid = int(row[1])
-            except ValueError:
-                continue
-            digits = "".join(ch for ch in row[4] if ch.isdigit())
-            memory_kb = int(digits) if digits else 0
-            processes.append(ProcessInfo(pid, memory_kb))
+        log.debug("EnumProcesses failed: %r", e)
+        processes = []
+    if not processes:
+        # 2) 兜底：tasklist 全量列表（不带 /FI，避免本地化过滤差异）
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            result = subprocess.run(
+                ["tasklist", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, errors="replace",
+                encoding="mbcs" if IS_WINDOWS else "utf-8",
+                creationflags=creationflags)
+            log.debug("tasklist rc=%r outlen=%d head=%r",
+                      result.returncode, len(result.stdout or ""),
+                      (result.stdout or "")[:160])
+            for row in csv.reader(result.stdout.splitlines()):
+                if len(row) < 5 or row[0].lower() != "weixin.exe":
+                    continue
+                try:
+                    pid = int(row[1])
+                except ValueError:
+                    continue
+                digits = "".join(ch for ch in row[4] if ch.isdigit())
+                memory_kb = int(digits) if digits else 0
+                processes.append(ProcessInfo(pid, memory_kb))
+            log.debug("tasklist weixin processes=%d", len(processes))
+        except Exception as e:
+            log.debug("tasklist fallback failed: %r", e)
+    if not processes:
+        # 3) WMI 兜底：进程以高完整性运行（如微信自动更新后以管理员身份
+        #    重启）时，中等完整性的打包版调用快照/tasklist 可能看不到它；
+        #    WMI 服务以 SYSTEM 身份查询，不受此限制。
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            ps = ("$ErrorActionPreference='SilentlyContinue';"
+                  "Get-CimInstance Win32_Process -Filter \"Name='Weixin.exe'\" "
+                  "| ForEach-Object { \"$($_.ProcessId),$($_.WorkingSetSize)\" }")
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                capture_output=True, text=True, errors="replace",
+                creationflags=creationflags, timeout=8)
+            for line in (r.stdout or "").splitlines():
+                parts = line.strip().split(",")
+                if len(parts) == 2 and parts[0].strip().isdigit():
+                    try:
+                        mem = int(parts[1].strip() or 0)
+                    except ValueError:
+                        mem = 0
+                    processes.append(ProcessInfo(int(parts[0]), mem // 1024))
+            log.debug("WMI weixin processes=%d", len(processes))
+        except Exception as e:
+            log.debug("WMI fallback failed: %r", e)
     processes.sort(key=lambda item: item.memory_kb, reverse=True)
     return processes
 
@@ -181,8 +299,9 @@ def _process_name_by_pid(pid: int) -> str:
 def _process_memory_kb(pid: int) -> int:
     """查一个 PID 的内存占用（KB）。"""
     try:
-        kernel32 = ctypes.WinDLL("kernel32")
-        handle = _K32.OpenProcess(PROCESS_QUERY_INFORMATION, False, pid)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = _K32.OpenProcess(
+            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
         if not handle:
             return 0
         try:
@@ -202,6 +321,11 @@ def _process_memory_kb(pid: int) -> int:
                 ]
             pmc = PROCESS_MEMORY_COUNTERS()
             pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+            # 必须设 argtypes：否则 64 位 HANDLE 会被按 32 位 int 传，
+            # GetProcessMemoryInfo 静默失败返回 0（进程排序就失效了）。
+            kernel32.GetProcessMemoryInfo.argtypes = (
+                wt.HANDLE, ctypes.c_void_p, wt.DWORD)
+            kernel32.GetProcessMemoryInfo.restype = wt.BOOL
             if kernel32.GetProcessMemoryInfo(handle, ctypes.byref(pmc), ctypes.sizeof(pmc)):
                 return int(pmc.WorkingSetSize // 1024)
         finally:

@@ -197,6 +197,32 @@ _PROFILE_TTL = 60.0          # 微信版本/进程信息不需要秒级刷新
 _PROFILE_OFFLINE_TTL = 3.0   # 离线态缓存更短：登录后要尽快反映出来
 
 
+def _db_storage_fresh(db_root: Optional[Path], max_age: float = 1800.0) -> bool:
+    """db_storage 里最近 max_age 秒内是否有文件被写过（微信在线时 WAL 频繁更新）。"""
+    if not db_root:
+        return False
+    latest = 0.0
+    try:
+        root = Path(db_root)
+        patterns = (
+            "contact/contact.db", "contact/contact.db-wal",
+            "message/message_*.db", "message/message_*.db-wal",
+            "session/session.db", "session/session.db-wal",
+            "message/message_fts.db", "message/message_fts.db-wal",
+        )
+        for pat in patterns:
+            for p in root.glob(pat):
+                try:
+                    mt = p.stat().st_mtime
+                    if mt > latest:
+                        latest = mt
+                except OSError:
+                    continue
+    except Exception:
+        return False
+    return latest > 0 and (time.time() - latest) <= max_age
+
+
 def wx_profile(force: bool = False) -> dict:
     """当前微信 4.x 的身份信息：wxid、昵称、版本号、进程信息。
 
@@ -208,7 +234,12 @@ def wx_profile(force: bool = False) -> dict:
     只有 pid 是 0 表示没进程 —— 用户根本不会注意到这个差别。
     """
     now = time.time()
-    online = bool(list_weixin_processes())
+    procs = list_weixin_processes()
+    online = bool(procs)
+    if not online:
+        # 进程枚举不可靠时（高完整性微信 vs 中等完整性监控程序），
+        # 只要数据库仍在写入就视为在线。
+        online = _db_storage_fresh(find_db_root())
 
     cached = _PROFILE_CACHE["data"]
     if not force and cached is not None:
@@ -231,7 +262,7 @@ def wx_profile(force: bool = False) -> dict:
         _PROFILE_CACHE["at"] = now
         return dict(data)
 
-    main = find_main_weixin_pid()
+    main = find_main_weixin_pid() if procs else None
     exe = main.path if main else ""
     db_root = find_db_root()
     wxid = _wxid_from_dir(db_root.parent.name) if db_root else ""
@@ -594,43 +625,71 @@ class WxClientV4:
         """是否真的登录中（进程在线 + 数据库新鲜）。
 
         历史 bug：早期只判断「能读到 contact.db」，但微信退出后
-        数据库文件还在、SQLCipher 连接也还开着，于是永远显示已连接，
-        实际数据已经 5 小时没更新了，用户却看不出来。
+        数据库文件还在、SQLCipher 连接也还开着，于是永远显示已连接。
 
-        三层判定，任一层失败即离线：
-          1. Weixin.exe 进程必须存在（list_weixin_processes 实测可靠）
-          2. contact.db 在最近 30 分钟内被写过（文件 mtime）
-          3. 能查到 chat_room（保持原有可读性检查）
+        注意：微信自动更新后可能以高完整性（管理员）身份运行，而监控程序
+        是中等完整性，进程枚举（快照/tasklist/WMI 之外的途径）可能看不到它。
+        所以进程枚举为空时不能直接判离线 —— 还要看数据库是否仍在写入。
         """
-        # 1) 进程检查（最权威）
+        # 1) 进程检查
+        procs: list = []
         try:
-            if not list_weixin_processes():
-                return False
-        except Exception:
-            # 探测本身失败时不据此判离线，走下面的文件时间兜底
-            pass
+            procs = list_weixin_processes()
+        except Exception as e:
+            log.debug("is_login: 进程探测异常(%r)，用数据库活跃度兜底", e)
 
-        # 2) 数据库新鲜度：退出登录后文件不再被写入
-        try:
-            if self.db_dir is not None:
-                cdb = self.db_dir / "contact" / "contact.db"
-                if cdb.is_file():
-                    import time as _t
-                    if _t.time() - cdb.stat().st_mtime > 30 * 60:
-                        return False
-        except Exception:
-            pass
+        # 2) 数据库活跃度：不只看 contact.db（可能几十分钟不写），
+        #    取 db_storage 里最近被写过的 db / wal；在线聊天时 message WAL 每秒都变。
+        age = self._db_activity_age()
+
+        if not procs:
+            if age is None or age > 30 * 60:
+                log.debug("is_login: 进程枚举为空且数据库 %.0f 秒未更新 -> 判离线",
+                          age if age is not None else -1)
+                return False
+            log.debug("is_login: 进程枚举为空，但数据库 %.0f 秒前仍在写入 -> 判在线", age)
+        elif age is not None and age > 30 * 60:
+            log.debug("is_login: 数据库已 %.0f 秒未更新(进程仍在) -> 判离线", age)
+            return False
 
         # 3) 可读性（连接是否真的通）
         if self.contact_db is None:
+            log.debug("is_login: contact_db 未打开 -> 判离线")
             return False
         try:
             n = self._query("SELECT count(*) FROM chat_room", one=True)
             if n is not None:
                 return True
+        except Exception as e:
+            log.debug("is_login: 可读性查询失败 %r", e)
+        return bool(procs)
+
+    def _db_activity_age(self) -> Optional[float]:
+        """db_storage 里最近一次文件写入距今多少秒；拿不到返回 None。"""
+        if not self.db_dir:
+            return None
+        latest = 0.0
+        try:
+            root = Path(self.db_dir)
+            patterns = (
+                "contact/contact.db", "contact/contact.db-wal",
+                "message/message_*.db", "message/message_*.db-wal",
+                "session/session.db", "session/session.db-wal",
+                "message/message_fts.db", "message/message_fts.db-wal",
+            )
+            for pat in patterns:
+                for p in root.glob(pat):
+                    try:
+                        st = p.stat()
+                        if st.st_mtime > latest:
+                            latest = st.st_mtime
+                    except OSError:
+                        continue
         except Exception:
-            pass
-        return bool(list_weixin_processes())
+            return None
+        if latest <= 0:
+            return None
+        return max(0.0, time.time() - latest)
 
     def cleanup(self) -> None:
         self.stop_msg_stream()

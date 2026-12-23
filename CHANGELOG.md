@@ -3,6 +3,19 @@
 版本号与 [Releases](https://github.com/jayjayleung/wechat-group-monitor/releases) 一致；
 发布时由 `scripts/release_notes.py` 自动把对应小节写进 Release 页面。
 
+## v1.1.13
+
+### 修复
+- 打包版误判「微信未登录 / 连不上微信」：
+  - `list_weixin_processes` 改为优先 `CreateToolhelp32Snapshot`，失败再降级
+    EnumProcesses → tasklist → WMI；修正 `GetProcessMemoryInfo` 64 位 HANDLE 传参
+  - 微信自动更新（4.2.1.57）后可能以管理员（高完整性）运行，中等完整性的
+    打包版无法枚举到它的进程，`is_login()` 直接判离线。
+    现在进程枚举为空时改用数据库活跃度兜底：只要 `db_storage` 里最近
+    30 分钟有 db / wal 被写过就判在线（微信在线时 message WAL 每秒都变）；
+    同时不再只看 contact.db 的 mtime（它可能几十分钟不写导致误判离线）
+  - `wx_profile()` 同样加入数据库活跃度兜底，账号信息不再被清空
+
 ## v1.1.12
 
 ### 新功能
